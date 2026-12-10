@@ -1,0 +1,697 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Two_Face | 안면 모니터링</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #f3f7fc;
+        color: #243449;
+        font:
+          15px system-ui,
+          sans-serif;
+      }
+      header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 20px 4%;
+        border-bottom: 1px solid #dce5ef;
+        background: #ffffff;
+      }
+      h1 {
+        font-size: 23px;
+        margin: 0;
+      }
+      small,
+      .muted {
+        color: #718198;
+      }
+      main {
+        max-width: 1440px;
+        margin: auto;
+        padding: 26px 4%;
+      }
+      h2 {
+        font-size: 19px;
+        margin: 0 0 16px;
+      }
+      h3 {
+        font-size: 15px;
+        margin: 0 0 10px;
+      }
+      button,
+      select {
+        font: inherit;
+        color: #31445b;
+        background: #ffffff;
+        border: 1px solid #cbd8e6;
+        border-radius: 8px;
+        padding: 9px 13px;
+        cursor: pointer;
+      }
+      button:hover {
+        background: #edf4fb;
+      }
+      .toolbar,
+      .head {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1.65fr 1fr;
+        gap: 18px;
+        margin: 20px 0;
+      }
+      .panel,
+      .metric {
+        background: #ffffff;
+        border: 1px solid #dce5ef;
+        border-radius: 14px;
+        padding: 20px;
+      }
+      .screen {
+        aspect-ratio: 16/9;
+        background: #eaf1f8;
+        border: 1px solid #d5e0eb;
+        border-radius: 9px;
+        position: relative;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+      }
+      .screen img {
+        position: absolute;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      .screen svg {
+        width: 42%;
+        max-height: 85%;
+      }
+      .tag {
+        display: inline-block;
+        border-radius: 20px;
+        padding: 5px 10px;
+        background: #e8f0f8;
+        font-size: 12px;
+      }
+      .green {
+        color: #18845f;
+      }
+      .amber {
+        color: #9a6308;
+      }
+      .red {
+        color: #c43d4d;
+      }
+      .status {
+        font-size: 29px;
+        font-weight: 750;
+        margin: 12px 0;
+      }
+      .meter {
+        height: 9px;
+        background: #e0e8f1;
+        border-radius: 10px;
+        overflow: hidden;
+        margin: 12px 0;
+      }
+      .meter div {
+        height: 100%;
+        background: #3999cf;
+        transition: width 0.3s;
+      }
+      .metrics {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 14px;
+      }
+      .value {
+        font-size: 30px;
+        font-weight: 700;
+        margin: 9px 0;
+      }
+      .lower {
+        display: grid;
+        grid-template-columns: 1.3fr 1fr;
+        gap: 18px;
+        margin-top: 18px;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        text-align: left;
+        font-size: 13px;
+      }
+      td,
+      th {
+        padding: 12px 5px;
+        border-bottom: 1px solid #e1e8f0;
+      }
+      th {
+        color: #718198;
+      }
+      footer {
+        padding: 18px 0;
+        color: #718198;
+        font-size: 12px;
+        line-height: 1.7;
+      }
+      .notice {
+        border-left: 3px solid #d99a32;
+        background: #fff6e5;
+        padding: 13px;
+        color: #77551c;
+        margin-top: 16px;
+        border-radius: 4px;
+      }
+      .device {
+        display: flex;
+        justify-content: space-between;
+        border-bottom: 1px solid #e1e8f0;
+        padding: 12px 0;
+      }
+      .screenlabel {
+        position: absolute;
+        top: 12px;
+        left: 12px;
+        background: #ffffffdf;
+        padding: 7px;
+        border-radius: 5px;
+        z-index: 2;
+      }
+      .screenfoot {
+        position: absolute;
+        bottom: 10px;
+        color: #64778e;
+        font-size: 12px;
+      }
+      .chart {
+        width: 100%;
+        height: 110px;
+        margin-top: 8px;
+      }
+      .chart polyline {
+        fill: none;
+        stroke: #3999cf;
+        stroke-width: 2.5;
+        vector-effect: non-scaling-stroke;
+      }
+      .chart line {
+        stroke: #dce5ef;
+      }
+      .empty {
+        color: #718198;
+        padding: 18px 0;
+      }
+      .scroll {
+        overflow: auto;
+        max-height: 290px;
+      }
+      .snapshot {
+        max-width: 110px;
+        max-height: 65px;
+        border-radius: 5px;
+      }
+      @media (max-width: 800px) {
+        .grid,
+        .lower {
+          grid-template-columns: 1fr;
+        }
+        .metrics {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        header {
+          align-items: flex-start;
+        }
+        .panel {
+          padding: 15px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>
+          ◈ Two_Face
+          <span class="muted" style="font-size: 13px; font-weight: 400">
+            / 너의 얼굴은</span
+          >
+        </h1>
+        <small>안면 이상 징후 모니터링 · TOPST</small>
+      </div>
+      <div>
+        <span class="tag" id="mode">DEMO · 가상 데이터</span>
+        <span id="clock" class="muted"></span>
+      </div>
+    </header>
+    <main>
+      <div class="toolbar">
+        <div>
+          <h2 style="margin-bottom: 5px">실시간 모니터링</h2>
+          <small>얼굴 탐지 및 AI 분석 결과를 한 화면에서 확인합니다.</small>
+        </div>
+        <div>
+          <select id="scenario" aria-label="시연 상태">
+            <option value="normal">일반 관측</option>
+            <option value="risk">이상 징후 의심</option>
+            <option value="idle">얼굴 미감지</option>
+            <option value="fail">판정 불가</option>
+          </select>
+          <button id="live">실제 데이터 연결</button>
+        </div>
+      </div>
+      <div class="grid">
+        <section class="panel">
+          <div class="head">
+            <h2>카메라 영상 / 추론 결과</h2>
+            <span class="tag" id="cameraState">시뮬레이션</span>
+          </div>
+          <div class="screen">
+            <span class="screenlabel" id="frameLabel">CAM 01 · DEMO</span
+            ><svg id="face" viewBox="0 0 240 220" aria-label="가상 얼굴 도식">
+              <rect
+                x="42"
+                y="10"
+                width="156"
+                height="198"
+                rx="10"
+                fill="none"
+                stroke="#18845f"
+                stroke-width="2"
+                stroke-dasharray="8 5"
+              />
+              <ellipse
+                cx="120"
+                cy="105"
+                rx="54"
+                ry="72"
+                fill="#d9e5f1"
+                stroke="#8298b0"
+                stroke-width="2"
+              />
+              <path
+                d="M85 88h20m30 0h20M120 95l-8 25h12M98 144q22 13 44 0"
+                fill="none"
+                stroke="#536b83"
+                stroke-width="3"
+                stroke-linecap="round"
+              />
+              <g fill="#18845f">
+                <circle cx="95" cy="88" r="4" />
+                <circle cx="145" cy="88" r="4" />
+                <circle cx="98" cy="144" r="4" />
+                <circle cx="142" cy="144" r="4" />
+              </g>
+              <path
+                d="M120 24v160"
+                stroke="#9aabbe"
+                stroke-dasharray="4 6"
+              /></svg
+            ><img id="frame" hidden alt="최근 추론 결과" /><span
+              class="screenfoot"
+              id="frameNote"
+              >설명용 얼굴 도식 · 실제 영상 아님</span
+            >
+          </div>
+          <div class="head" style="margin-top: 12px">
+            <small>입력 목표 1280 × 720 · 모델 입력 640 × 640</small
+            ><small id="updated">갱신 대기</small>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>현재 분석 상태</h2>
+          <span class="tag" id="stateTag">관측 중</span>
+          <div class="status green" id="state">이상 징후 미감지</div>
+          <small>AI 모델 출력 점수 (임상 확률 아님)</small>
+          <div class="value" id="score">12%</div>
+          <div class="meter"><div id="bar" style="width: 12%"></div></div>
+          <small id="stateDesc">가상 시나리오에서 얼굴이 감지되었습니다.</small>
+          <div class="notice">
+            연구·교육용 프로토타입입니다. 뇌졸중을 확진하거나 배제할 수
+            없습니다. 갑작스러운 안면 마비, 팔 힘 빠짐, 언어 장애가 발생하면
+            즉시 119에 연락하세요.
+          </div>
+          <div class="head" style="margin-top: 16px">
+            <small>문자 알림</small
+            ><span id="alert" class="tag">시연 전용 · 미발송</span>
+          </div>
+        </section>
+      </div>
+      <div class="metrics">
+        <div class="metric">
+          <small>얼굴 탐지</small>
+          <div class="value" id="detected">감지</div>
+          <small>현재 프레임</small>
+        </div>
+        <div class="metric">
+          <small>눈 깜빡임 횟수</small>
+          <div class="value" id="blinks">0 회</div>
+          <small>현재 관측 세션</small>
+        </div>
+        <div class="metric">
+          <small>머문 시간</small>
+          <div class="value" id="dwell">00:00</div>
+          <small>연속 얼굴 관측</small>
+        </div>
+        <div class="metric">
+          <small>최근 판정 소요 시간</small>
+          <div class="value" id="latency">6.2 s</div>
+          <small>문서 목표 5~10초</small>
+        </div>
+      </div>
+      <div class="lower">
+        <section class="panel">
+          <div class="head">
+            <h2>이벤트 기록</h2>
+            <button id="export">CSV 저장</button>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>시각</th>
+                  <th>이벤트</th>
+                  <th>점수</th>
+                  <th>사진</th>
+                </tr>
+              </thead>
+              <tbody id="events"></tbody>
+            </table>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>분석 추이</h2>
+          <small>최근 10개 모델 출력 점수 · 0~100%</small
+          ><svg class="chart" viewBox="0 0 300 100" preserveAspectRatio="none">
+            <line x1="0" y1="1" x2="300" y2="1" />
+            <line x1="0" y1="50" x2="300" y2="50" />
+            <line x1="0" y1="99" x2="300" y2="99" />
+            <polyline id="trend" points="" /></svg
+          ><small id="summary">관측 요약 대기</small>
+        </section>
+        <section class="panel">
+          <h2>시스템 연결 상태</h2>
+          <div class="device">
+            D3-G · 서비스 <span id="d3" class="muted">가상</span>
+          </div>
+          <div class="device">
+            AI-G · NPU 추론 <span id="ai" class="muted">가상</span>
+          </div>
+          <div class="device">
+            Webcam <span id="cam" class="muted">가상</span>
+          </div>
+          <div class="device">
+            문자 알림 서비스 <span id="sms" class="muted">미연동</span>
+          </div>
+        </section>
+        <section class="panel">
+          <h2>관측 요약</h2>
+          <div id="detail" class="muted" style="line-height: 2">
+            관측 시작 대기
+          </div>
+          <small
+            >얼굴 미감지 / 판정 불가 상태에서는 점수를 표시하지 않습니다.</small
+          >
+        </section>
+      </div>
+      <footer>
+        Two_Face · D3-G Dashboard Prototype<br />시연 모드에서는 실제 카메라,
+        의료 판정, 문자 발송을 실행하지 않습니다. 안면 이미지는 민감한
+        정보이므로 실제 운영 시 접근 제한 및 보존 정책이 필요합니다.
+      </footer>
+    </main>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      let demo = true,
+        elapsed = 0,
+        blink = 0,
+        last = "",
+        history = [],
+        events = [],
+        samples = 0,
+        busy = false,
+        epoch = 0;
+      const fmt = (s) =>
+        String(Math.floor(s / 60)).padStart(2, "0") +
+        ":" +
+        String(Math.floor(s % 60)).padStart(2, "0");
+      const text = (id, v) => ($(id).textContent = v);
+      const esc = (s) =>
+        String(s ?? "").replace(
+          /[&<>"']/g,
+          (c) =>
+            ({
+              "&": "&amp;",
+              "<": "&lt;",
+              ">": "&gt;",
+              '"': "&quot;",
+              "'": "&#39;",
+            })[c],
+        );
+      function render(d) {
+        const names = {
+          normal: "이상 징후 미감지",
+          risk: "이상 징후 의심",
+          idle: "얼굴 미감지",
+          fail: "판정 불가",
+          offline: "데이터 연결 끊김",
+        };
+        const state = Object.hasOwn(names, d.state) ? d.state : "fail",
+          score =
+            ["normal", "risk"].includes(state) &&
+            d.score != null &&
+            Number.isFinite(Number(d.score))
+              ? Math.max(0, Math.min(100, Number(d.score)))
+              : null;
+        const detected =
+          state === "idle"
+            ? "미감지"
+            : typeof d.face_detected === "boolean"
+              ? d.face_detected
+                ? "감지"
+                : "미감지"
+              : "—";
+        text("state", names[state]);
+        $("state").className =
+          "status " +
+          (state === "normal" ? "green" : state === "risk" ? "red" : "amber");
+        text(
+          "stateTag",
+          state === "risk"
+            ? "확인 필요"
+            : state === "normal"
+              ? "관측 중"
+              : "분석 대기",
+        );
+        text("score", score === null ? "—" : score.toFixed(0) + "%");
+        $("bar").style.width = (score ?? 0) + "%";
+        text("detected", detected);
+        text("blinks", d.blink_count == null ? "—" : d.blink_count + " 회");
+        text("dwell", d.dwell_sec == null ? "—" : fmt(d.dwell_sec));
+        text(
+          "latency",
+          d.latency_sec == null ? "—" : Number(d.latency_sec).toFixed(1) + " s",
+        );
+        text(
+          "stateDesc",
+          d.message || "AI 출력은 의료 진단을 대체하지 않습니다.",
+        );
+        text("alert", demo ? "시연 전용 · 미발송" : d.alert_status || "미확인");
+        text("updated", d.timestamp || new Date().toLocaleTimeString("ko-KR"));
+        text(
+          "cameraState",
+          demo
+            ? "시뮬레이션"
+            : state === "offline"
+              ? "연결 끊김"
+              : "최근 수신 결과",
+        );
+        $("face").style.display =
+          demo && state !== "idle" && state !== "fail" ? "block" : "none";
+        $("face").style.opacity = state === "risk" ? ".65" : "1";
+        $("frame").hidden = true;
+        if (
+          !demo &&
+          typeof d.image_url === "string" &&
+          /^\/(?!\/)/.test(d.image_url)
+        ) {
+          const img = $("frame");
+          img.hidden = false;
+          img.onerror = () => {
+            img.hidden = true;
+            text("frameNote", "이미지 로드 실패");
+          };
+          if (img.dataset.url !== d.image_url) {
+            img.dataset.url = d.image_url;
+            img.src = d.image_url;
+          }
+        }
+        text("frameLabel", demo ? "CAM 01 · DEMO" : "CAM 01 · LIVE DATA");
+        text(
+          "frameNote",
+          demo
+            ? "설명용 얼굴 도식 · 실제 영상 아님"
+            : d.image_url
+              ? "최근 추론 이미지"
+              : "수신 이미지 없음",
+        );
+        if (score !== null) {
+          history.push(score);
+          history = history.slice(-10);
+        }
+        $("trend").setAttribute(
+          "points",
+          history.map((v, i) => `${(i * 300) / 9},${100 - v}`).join(" "),
+        );
+        if (state !== last) {
+          events.unshift({
+            time: new Date().toLocaleTimeString("ko-KR"),
+            state: names[state],
+            score: score === null ? "—" : score.toFixed(0) + "%",
+            photo:
+              !demo &&
+              state === "risk" &&
+              typeof d.image_url === "string" &&
+              /^\/(?!\/)/.test(d.image_url)
+                ? d.image_url
+                : "",
+          });
+          events = events.slice(0, 100);
+          last = state;
+        }
+        $("events").innerHTML = events
+          .map(
+            (e) =>
+              `<tr><td>${esc(e.time)}</td><td>${esc(e.state)}</td><td>${esc(e.score)}</td><td>${e.photo ? `<a href="${esc(e.photo)}" target="_blank" rel="noopener" style="color:#1976aa">사진 보기</a>` : "—"}</td></tr>`,
+          )
+          .join("");
+        samples++;
+        text(
+          "summary",
+          "수신 " +
+            samples +
+            "회 · 최근 점수 " +
+            (score === null ? "없음" : score.toFixed(0) + "%"),
+        );
+        text(
+          "detail",
+          `현재 상태: ${names[state]} · 얼굴: ${detected} · 눈 깜빡임: ${d.blink_count ?? "—"}회 · 머문 시간: ${d.dwell_sec == null ? "—" : fmt(d.dwell_sec)}`,
+        );
+        for (const [id, key] of [
+          ["d3", "d3g"],
+          ["ai", "aig"],
+          ["cam", "camera"],
+          ["sms", "sms"],
+        ])
+          text(
+            id,
+            demo
+              ? id === "sms"
+                ? "미연동"
+                : "가상"
+              : d.devices?.[key] || "미확인",
+          );
+      }
+      function simulate() {
+        let state = $("scenario").value,
+          seen = state === "normal" || state === "risk";
+        if (seen) {
+          elapsed += 2;
+          if (elapsed % 6 === 0) blink++;
+        } else {
+          elapsed = 0;
+          blink = 0;
+        }
+        render({
+          state,
+          face_detected: seen,
+          score: state === "risk" ? 86 : 12 + Math.round(Math.random() * 8),
+          blink_count: seen ? blink : null,
+          dwell_sec: seen ? elapsed : null,
+          latency_sec: seen ? 6.2 : null,
+          message:
+            state === "fail"
+              ? "가림 또는 영상 품질 저하를 가정한 시연입니다."
+              : "가상 데이터로 상태 변화를 시연합니다.",
+        });
+      }
+      async function tick() {
+        text("clock", new Date().toLocaleTimeString("ko-KR"));
+        if (demo) {
+          simulate();
+          return;
+        }
+        if (busy) return;
+        busy = true;
+        const e = epoch;
+        try {
+          const r = await fetch("/api/status", {
+            cache: "no-store",
+            signal: AbortSignal.timeout(4500),
+          });
+          if (!r.ok) throw Error();
+          const d = await r.json();
+          if (e === epoch) render(d);
+        } catch {
+          if (e === epoch)
+            render({
+              state: "offline",
+              message: "D3-G API에 접근할 수 없습니다.",
+            });
+        } finally {
+          busy = false;
+        }
+      }
+      $("scenario").onchange = () => {
+        if (demo) simulate();
+      };
+      $("live").onclick = () => {
+        demo = !demo;
+        epoch++;
+        history = [];
+        events = [];
+        last = "";
+        samples = 0;
+        elapsed = 0;
+        blink = 0;
+        $("scenario").disabled = !demo;
+        text("mode", demo ? "DEMO · 가상 데이터" : "LIVE · API 데이터");
+        text("live", demo ? "실제 데이터 연결" : "시연 모드");
+        tick();
+      };
+      $("export").onclick = () => {
+        const csv =
+          "\ufeff시각,이벤트,점수,사진\n" +
+          events
+            .map((e) =>
+              [e.time, e.state, e.score, e.photo]
+                .map((v) => '"' + String(v).replaceAll('"', '""') + '"')
+                .join(","),
+            )
+            .join("\n");
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(
+          new Blob([csv], { type: "text/csv;charset=utf-8" }),
+        );
+        a.download = "two_face_events.csv";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      };
+      tick();
+      setInterval(tick, 2000);
+    </script>
+  </body>
+</html>
