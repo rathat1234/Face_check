@@ -1,0 +1,9 @@
+{
+  "threshold": 0.01999871525913477,
+  "minimum_box_score": 0.25,
+  "miss_rate_target": 0.2,
+  "false_alarm_rate_target": 0.15,
+  "map50_target": 0.8,
+  "selection_split": "val",
+  "selection_rule": "minimize larger proportional excess over FNR/FPR goals, then their sum, then FNR"
+}

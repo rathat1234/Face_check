@@ -1,0 +1,39 @@
+{
+  "images": 340,
+  "map50": 0.5709306533922806,
+  "map50_95": 0.5681623856746739,
+  "names": {
+    "0": "no_stroke",
+    "1": "stroke"
+  },
+  "rule": "relative_class_score_v1",
+  "minimum_box_score": 0.25,
+  "threshold": 0.01999871525913477,
+  "at_threshold": {
+    "tp": 42,
+    "fp": 160,
+    "fn": 23,
+    "tn": 115,
+    "without_box": 0,
+    "recall": 0.6461538461538462,
+    "specificity": 0.41818181818181815
+  },
+  "at_05": {
+    "tp": 36,
+    "fp": 89,
+    "fn": 29,
+    "tn": 186,
+    "without_box": 0,
+    "recall": 0.5538461538461539,
+    "specificity": 0.6763636363636364
+  },
+  "top_class_with_conf_05": {
+    "tp": 35,
+    "fp": 89,
+    "fn": 30,
+    "tn": 186,
+    "without_box": 0,
+    "recall": 0.5384615384615384,
+    "specificity": 0.6763636363636364
+  }
+}
