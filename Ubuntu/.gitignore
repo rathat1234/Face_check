@@ -33,3 +33,24 @@ outputs/
 __pycache__/
 .venv/
 .env
+# Dataset lists (file names, hashes, splits, absolute paths)
+manifest*.csv
+train_balanced.txt
+data_run.yaml
+
+# Face landmarks and landmark model
+*.npz
+*.npy
+lbfmodel.yaml
+
+# Auto-generated configs/logs with local absolute paths
+args.yaml
+*.log
+
+# Temporary files from pruning
+_base_for_pruned.pt
+
+# OS / editor files
+.DS_Store
+Thumbs.db
+.vscode/
