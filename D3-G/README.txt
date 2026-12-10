@@ -1,7 +1,8 @@
-Two_Face D3-G dashboard prototype
-1. index.html can be opened directly on a PC for demo mode.
-2. Copy this directory to D3-G. Run: HOST=0.0.0.0 python3 server.py
-3. Open http://D3-G-IP:8080 on a trusted isolated LAN. Default bind is localhost.
-4. Live mode reads /api/status every 2 seconds. The server reads status.json, rejecting data older than 15 seconds. These intervals are proposed, not measured.
-5. watch.py should atomically write status.json (write a temporary file, then os.replace). See status.example.json for proposed schema. Put image results in captures/ and use unique filenames. Scores use 0–100, not 0–1. Set state to normal/risk/idle/fail; actual decision logic is not implemented. Null means unavailable. Never interpret detector confidence as stroke probability.
-6. CSV exports browser-session events only. Real persistence, blink estimation, SMS delivery, clinical validation, authentication and retention controls are not implemented. Do not expose this server to the internet or use real patient images without appropriate safeguards.
+Two_Face D3-G 대시보드 프로토타입
+1. 데모 모드에서는 PC에서 index.html을 직접 열 수 있습니다.
+2. 실행방법 = 다음 명령을 실행합니다: HOST=0.0.0.0 python3 server.py
+3. 신뢰할 수 있는 격리된 LAN에서 http://D3-G-IP:8080을 엽니다. 기본 바인딩 주소는 localhost입니다.
+4. 라이브 모드는 2초마다 /api/status를 읽습니다. 서버는 status.json을 읽고 15초보다 오래된 데이터는 거부합니다. 이 간격은 제안된 값이며 실제 측정값이 아닙니다.
+5. watch.py는 status.json을 원자적으로 기록해야 합니다(임시 파일에 쓴 뒤 os.replace를 사용). 제안된 스키마는 status.example.json을 참고하세요. 이미지 결과는 captures/에 저장하고 파일명은 중복되지 않게 지정하세요. 점수 범위는 0–100이며 0–1이 아닙니다. state는 normal/risk/idle/fail 중 하나로 설정하세요. 실제 판정 로직은 구현되지 않았습니다. null은 사용할 수 없음을 의미합니다. 검출기 신뢰도를 뇌졸중 확률로 해석하지 마세요.
+6. CSV 내보내기에는 브라우저 세션 이벤트만 포함됩니다. 
+    실제 영구 저장, 눈 깜박임 추정, SMS 전송, 임상 검증, 인증 및 데이터 보존 제어 기능은 아직 구현되지 않았습니다.
