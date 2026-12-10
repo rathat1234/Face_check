@@ -1,5 +1,7 @@
 # TOPST · 얼굴 도식 판정 모델
 
+> **전체 학습 과정과 최신 결과:** [학습 설정·에포크 기록·양자화·가지치기 실험](results/README.md) · [통합 CSV](results/all_metrics.csv)
+
 **이번 보강 실험의 선택 모델은 [04_balanced](results/04_balanced/04_balanced_results.png)** 입니다. YOLOv8s가 색상 얼굴 도식에서 두 클래스(0 = no_stroke, 1 = stroke)를 구분합니다. 얼굴 사진에서 위치를 찾는 face 탐지기는 별도 단계입니다.
 
 ## Folder layout

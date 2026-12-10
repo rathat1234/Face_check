@@ -1,0 +1,88 @@
+{
+  "data_counts": {
+    "train": 1532,
+    "val": 303,
+    "test": 340,
+    "train_listed_after_oversample": 2200
+  },
+  "hyperparameters": {
+    "stage1": {
+      "epochs": 60,
+      "patience": 20,
+      "batch": 16,
+      "imgsz": 640,
+      "optimizer": "AdamW",
+      "lr0": 0.0005,
+      "lrf": 0.01,
+      "cos_lr": true,
+      "warmup_epochs": 3,
+      "weight_decay": 0.005,
+      "freeze": 10,
+      "seed": 42,
+      "deterministic": true,
+      "mosaic": 0.0,
+      "mixup": 0.0,
+      "close_mosaic": 0,
+      "hsv_h": 0.0,
+      "hsv_s": 0.0,
+      "hsv_v": 0.0,
+      "degrees": 5.0,
+      "translate": 0.05,
+      "scale": 0.1,
+      "fliplr": 0.5,
+      "rect": false,
+      "amp": true
+    },
+    "stage2": {
+      "epochs": 30,
+      "patience": 10,
+      "batch": 16,
+      "imgsz": 640,
+      "optimizer": "AdamW",
+      "lr0": 0.0002,
+      "lrf": 0.01,
+      "cos_lr": true,
+      "warmup_epochs": 1,
+      "weight_decay": 0.005,
+      "freeze": null,
+      "seed": 42,
+      "deterministic": true,
+      "mosaic": 0.0,
+      "mixup": 0.0,
+      "close_mosaic": 0,
+      "hsv_h": 0.0,
+      "hsv_s": 0.0,
+      "hsv_v": 0.0,
+      "degrees": 5.0,
+      "translate": 0.05,
+      "scale": 0.1,
+      "fliplr": 0.5,
+      "rect": false,
+      "amp": true
+    },
+    "prune_ratio": 0.25,
+    "stroke_oversample": 3,
+    "calib_n": 100
+  },
+  "training": {
+    "stage1": {
+      "max_epochs": 60,
+      "epochs_run": 46,
+      "best_epoch": 26,
+      "seconds": 1429.5
+    },
+    "stage2": {
+      "max_epochs": 30,
+      "epochs_run": 14,
+      "best_epoch": 4,
+      "seconds": 475.0
+    }
+  },
+  "pruning": {
+    "ratio": 0.25,
+    "params_before": 11136374,
+    "params_after": 6270670,
+    "gflops_before": 28.55,
+    "gflops_after": 16.13
+  }
+}
