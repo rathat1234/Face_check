@@ -33,11 +33,6 @@ outputs/
 __pycache__/
 .venv/
 .env
-# Dataset manifests (file names, hashes, splits)
-manifest*.csv
-# Landmark caches and landmark model
-*.npz
-lbfmodel.yaml
 # Dataset lists (file names, hashes, splits, absolute paths)
 manifest*.csv
 train_balanced.txt
