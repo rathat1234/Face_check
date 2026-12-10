@@ -1,0 +1,58 @@
+{
+  "val": {
+    "images": 303,
+    "auc": 0.46919014084507044,
+    "median_ms": 87.15724450007656,
+    "at_locked": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 71,
+      "tn": 232,
+      "recall": 0.0,
+      "specificity": 1.0,
+      "balanced_acc": 0.5
+    },
+    "at_05": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 71,
+      "tn": 232,
+      "recall": 0.0,
+      "specificity": 1.0,
+      "balanced_acc": 0.5
+    },
+    "no_box": 303,
+    "map50": 0.0,
+    "map50_95": 0.0,
+    "max_abs_diff_scores": 0.978847861289978,
+    "top_class_agreement": 0.009900990099009901
+  },
+  "test": {
+    "images": 340,
+    "auc": 0.511020979020979,
+    "median_ms": 78.46892599991406,
+    "at_locked": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 65,
+      "tn": 275,
+      "recall": 0.0,
+      "specificity": 1.0,
+      "balanced_acc": 0.5
+    },
+    "at_05": {
+      "tp": 0,
+      "fp": 0,
+      "fn": 65,
+      "tn": 275,
+      "recall": 0.0,
+      "specificity": 1.0,
+      "balanced_acc": 0.5
+    },
+    "no_box": 340,
+    "map50": 0.0,
+    "map50_95": 0.0,
+    "max_abs_diff_scores": 0.9775710701942444,
+    "top_class_agreement": 0.09705882352941177
+  }
+}
