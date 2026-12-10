@@ -27,4 +27,4 @@
 - 05 사후 최적화는 기존 임계값을 공통 적용했고, 06은 버전별로 검증셋에서 임계값을 정한 뒤 시험에 고정했습니다.
 - 대표 그래프: [신규 기본 학습](06_new_training/base_training/plots/results.png), [회복 학습](06_new_training/recovery_training/plots/results.png), [결합 INT8 시험 PR](06_new_training/plots/pruned_int8_test/BoxPR_curve.png), [결합 INT8 박스 혼동행렬](06_new_training/plots/pruned_int8_test/confusion_matrix.png). 박스 혼동행렬과 이미지당 오경보는 다른 지표입니다.
 - 보드 변환용 FP32 입력과 PC 평가용 INT8 QDQ는 별개입니다. 아직 AI-G 성능을 확인한 것으로 보고하지 않습니다.
-- 수업용 도식 실험입니다. 의학적 진단 성능을 검증하지 않았습니다. 가중치, 데이터·보정 이미지 및 개별 예측은 저장소에 올리지 않았습니다.
+-프로토타입 단계의 도식 실험입니다. 의학적 진단 성능은 검증하지 않았습니다. 가중치, 데이터·보정 이미지 및 개별 예측은 저장소에 올리지 않았습니다.
