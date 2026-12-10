@@ -15,4 +15,5 @@
 
 ![01 학습 곡선](01_baseline_results.png)
 
+- 기준값: 검증 세트에서 미검출(목표 20% 이하)·오경보(목표 15% 이하) 중 목표를 더 많이 넘는 쪽이 가장 작아지는 값으로 정했습니다. 04와 같은 규칙입니다.
 - 파일: [PR 곡선](01_baseline_PR.png) · [학습 설정](training_settings.json) · [에포크 기록](01_baseline_epochs.csv) · [지표](01_baseline_metrics.json)

@@ -28,7 +28,7 @@
 
 ![04 시험 알림 혼동행렬](alarm_confusion_test.png)
 
-- 기준값 선택: 검증 세트에서 미검출·오경보 목표 대비 초과율 중 큰 값을 최소화 ([locked_threshold.json](locked_threshold.json)).
+- 기준값: 검증 세트에서 미검출(목표 20% 이하)·오경보(목표 15% 이하) 중 목표를 더 많이 넘는 쪽이 가장 작아지는 값 ([locked_threshold.json](locked_threshold.json)).
 - 모델 선택: 03과 04 중 세 목표의 최대 상대 미달 폭이 가장 작은 04를 골랐습니다.
 - 검증보다 시험에서 크게 떨어졌습니다. 서로 다른 마비 사례가 적어 같은 출처끼리 외운 것으로 판단했습니다.
 - 파일: [학습 곡선](04_balanced_results.png) · [PR 곡선](04_balanced_PR.png) · [학습 설정](training_settings.json) · [에포크 기록](04_balanced_epochs.csv) · [검증 지표](04_balanced_metrics.json) · [시험 지표](test_metrics.json)
