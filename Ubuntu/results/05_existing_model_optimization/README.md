@@ -25,7 +25,7 @@
 
 ## 폴더
 
-- models/ 버전별 ONNX (opset 12, INT8은 13, INT4는 21) · 입력 [1,3,640,640] RGB 0~1 · 출력 [1,6,8400]
+- models/ 버전별 ONNX (opset 12, INT8은 13, INT4는 21) · 입력 [1,3,640,640] RGB 0\~1 · 출력 [1,6,8400]
 - plots/<버전>_<val|test>/ Ultralytics 검증 그래프(PR, P, R, F1, 혼동행렬)
 - metrics/ 버전별 전체 수치(json)
 - calib_images/ INT8·INT4 보정 이미지 100장(train에서 stroke 50 + no_stroke 50)
