@@ -1,0 +1,35 @@
+# Model weights and compiled artifacts
+*.pt
+*.pth
+*.onnx
+*.onnx.data
+*.engine
+*.plan
+*.tflite
+*.safetensors
+*.ckpt
+*.bin
+*.so
+*.weights
+*.h5
+*.torchscript
+# Private images, datasets and raw training outputs
+data/
+dataset/
+datasets/
+images/
+labels/
+weights/
+runs/
+outputs/
+*.jpg
+*.jpeg
+*.webp
+*.mp4
+*.zip
+*.tar*
+*_predictions.csv
+*.cache
+__pycache__/
+.venv/
+.env
