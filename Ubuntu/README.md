@@ -1,6 +1,15 @@
 # TOPST · 얼굴 도식 판정 모델
 
-**이번 보강 실험의 선택 모델은 [04_balanced](04_balanced_results.png)** 입니다. YOLOv8s가 색상 얼굴 도식에서 두 클래스(0 = no_stroke, 1 = stroke)를 구분합니다. 얼굴 사진에서 위치를 찾는 face 탐지기는 별도 단계입니다.
+**이번 보강 실험의 선택 모델은 [04_balanced](results/04_balanced/04_balanced_results.png)** 입니다. YOLOv8s가 색상 얼굴 도식에서 두 클래스(0 = no_stroke, 1 = stroke)를 구분합니다. 얼굴 사진에서 위치를 찾는 face 탐지기는 별도 단계입니다.
+
+## Folder layout
+
+- [01 Baseline](results/01_baseline/): baseline training results.
+- [02 Reviewed](results/02_reviewed/): 12 reviewed diagrams added.
+- [03 ROI](results/03_roi/): normalized diagram input.
+- [04 Balanced](results/04_balanced/): class balancing, locked threshold and test results.
+- [Scripts](scripts/): training, preprocessing and ONNX inference. Run the examples below from this Ubuntu directory.
+
 
 ## 테스트 결과
 
@@ -15,7 +24,7 @@
 | 미검출률 | 23/65 (35.4%) | ≤20% |
 | 오경보율 | 160/275 (58.2%) | ≤15% |
 
-![고정 임계값으로 계산한 이미지 단위 알림 혼동행렬](alarm_confusion_test.png)
+![고정 임계값으로 계산한 이미지 단위 알림 혼동행렬](results/04_balanced/alarm_confusion_test.png)
 
 ## 실험 순서와 검증 결과
 
@@ -23,16 +32,16 @@
 
 | 단계 | 학습 장수 | 에포크 | mAP50 | mAP50–95 | 미검출률 | 오경보율 | 곡선 |
 |---|---:|---:|---:|---:|---:|---:|---|
-| [01 · 기본 도식](01_baseline_results.png) | 1,503 | 10 | 68.7% | 63.8% | 27/71 (38.0%) | 62/232 (26.7%) | [PR](01_baseline_PR.png) |
-| [02 · 검수 12장 추가](02_reviewed_results.png) | 1,515 | 11 | 69.1% | 64.8% | 26/71 (36.6%) | 63/232 (27.2%) | [PR](02_reviewed_PR.png) |
-| [03 · 검수 17장 추가 · 흰 배경 정규화](03_roi_results.png) | 1,532 | 17 | 67.2% | 64.6% | 26/71 (36.6%) | 66/232 (28.4%) | [PR](03_roi_PR.png) |
-| [04 · 양성 334장 · 음성 600장 미세조정](04_balanced_results.png) | 934 | 16 | 72.6% | 72.5% | 21/71 (29.6%) | 49/232 (21.1%) | [PR](04_balanced_PR.png) |
+| [01 · 기본 도식](results/01_baseline/01_baseline_results.png) | 1,503 | 10 | 68.7% | 63.8% | 27/71 (38.0%) | 62/232 (26.7%) | [PR](results/01_baseline/01_baseline_PR.png) |
+| [02 · 검수 12장 추가](results/02_reviewed/02_reviewed_results.png) | 1,515 | 11 | 69.1% | 64.8% | 26/71 (36.6%) | 63/232 (27.2%) | [PR](results/02_reviewed/02_reviewed_PR.png) |
+| [03 · 검수 17장 추가 · 흰 배경 정규화](results/03_roi/03_roi_results.png) | 1,532 | 17 | 67.2% | 64.6% | 26/71 (36.6%) | 66/232 (28.4%) | [PR](results/03_roi/03_roi_PR.png) |
+| [04 · 양성 334장 · 음성 600장 미세조정](results/04_balanced/04_balanced_results.png) | 934 | 16 | 72.6% | 72.5% | 21/71 (29.6%) | 49/232 (21.1%) | [PR](results/04_balanced/04_balanced_PR.png) |
 
 정해 둔 검증 303장으로 각 모델의 알림 임계값을 구했습니다. 01·02도 이번 오류율 목표로 다시 계산했습니다. 미검출과 오경보의 목표 대비 초과율 중 더 큰 값을 최소화하고, 동률이면 두 오류율의 합이 작은 값을 선택했습니다. 03과 04 중 세 목표의 최대 상대 미달 폭이 가장 작은 후보를 골라 테스트에 고정 적용했습니다.
 
 03부터 색상 도식 영역의 긴 변을 480픽셀로 맞춰 흰색 640×640 입력 중앙에 배치합니다. 박스 위치가 일정해지는 효과가 있어 알림 오류율을 함께 확인합니다. 04에서는 03의 best.pt를 불러와 음성 27개 원본 해상도 그룹에 비례해 600장을 뽑고, 양성 334장을 모두 사용했습니다.
 
-![선택 후보의 학습·검증 그래프](04_balanced_results.png)
+![선택 후보의 학습·검증 그래프](results/04_balanced/04_balanced_results.png)
 
 ## 실행
 
@@ -40,18 +49,18 @@
 
 ```bash
 python -m pip install onnxruntime numpy Pillow opencv-python-headless
-python infer_onnx.py weights/diagram_roi.onnx locked_threshold.json face_diagram.jpg
+python scripts/infer_onnx.py weights/diagram_roi.onnx results/04_balanced/locked_threshold.json face_diagram.jpg
 ```
 
-전처리된 640×640 데이터에는 `--prepared`를 추가합니다. 박스 최대 클래스 점수가 0.25 이상일 때만 stroke 점수를 두 점수의 합으로 나눠 [선택 임계값](locked_threshold.json)과 비교합니다. 유효 박스가 없으면 무알림으로 집계합니다. ONNX Runtime CPU와 PyTorch의 테스트 알림 불일치는 0/340건입니다.
+전처리된 640×640 데이터에는 `--prepared`를 추가합니다. 박스 최대 클래스 점수가 0.25 이상일 때만 stroke 점수를 두 점수의 합으로 나눠 [선택 임계값](results/04_balanced/locked_threshold.json)과 비교합니다. 유효 박스가 없으면 무알림으로 집계합니다. ONNX Runtime CPU와 PyTorch의 테스트 알림 불일치는 0/340건입니다.
 
 ## 학습 조건
 
 RTX 4060, Windows, PyTorch 2.8.0+cu126, Ultralytics 8.4.107에서 학습했습니다. Ubuntu 24.04로 옮길 때 CUDA를 지원하는 PyTorch와 Ultralytics를 준비한 후 별도 데이터 패키지의 diagram 폴더를 data/에 넣습니다. 04에는 data/diagram/에 data_balanced.yaml과 train_balanced.txt도 필요합니다.
 
 ```bash
-python fit.py diagram data weights/yolov8s.pt runs --plots
-python fit.py diagram data runs/diagram/weights/best.pt runs --plots --fine-tune
+python scripts/fit.py diagram data weights/yolov8s.pt runs --plots
+python scripts/fit.py diagram data runs/diagram/weights/best.pt runs --plots --fine-tune
 ```
 
 입력 640×640, 배치 8, AdamW, patience 5, seed 42. 03은 최대 30에포크와 초기 학습률 0.001, 04는 앞 10개 모듈 동결과 최대 16에포크, 초기 학습률 0.0002를 사용합니다.
