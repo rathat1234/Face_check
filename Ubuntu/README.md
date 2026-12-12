@@ -49,7 +49,7 @@
 
 ## 실험 이력
 
-| 실험 | 데이터 | 변경 | 시험 결과 | 상세 |
+| 실험 | 데이터 | 변경 | 주요 결과 | 상세 |
 |---|---|---|---|---|
 | 00 | 실사 70장 | 실사 얼굴 위치 검출 (도식 판정과 별도) | – | [00](results/00_face_detection/) |
 | 01 | 팀 | 기본 도식 학습 | 검증 mAP50 68.7% | [01](results/01_baseline/) |
@@ -64,9 +64,9 @@
 - 07의 첫 시도(v5)에서는 CNN이 비대칭 대신 촬영 출처와 표정을 단서로 쓰는 **지름길 학습**이 확인됐습니다. v6에서 표정을 무표정·웃음으로 맞추고 랜드마크 점수를 합쳐 보완했습니다.
 - 실험마다 폴더에 상세 README가 있습니다. AUC는 07이 융합 점수, 04\~06이 CNN 단독 기준입니다. 전체 수치는 [통합 CSV](results/summary/all_metrics.csv)에 있습니다.
 
-## 실행 (04 모델)
+## 실행
 
-04는 01\~04 중 검증 세트에서 목표(미검출 20% 이하, 오경보 15% 이하, mAP50 80% 이상)에 가장 가까웠던 모델이라, 판정 기준값을 [locked_threshold.json](results/04_balanced/locked_threshold.json)에 고정해 두었습니다. 01\~03은 04로 가는 중간 단계라 고정 기준값이 없고, 00은 얼굴 위치 검출이라 도식 판정과 별개입니다. 그래서 실행 예시는 04부터입니다.
+현재 모델(07) 실행 코드는 Pi5 카메라 연동 시험 후 추가합니다. 아래는 판정 기준값을 고정해 둔 이전 모델(04)의 예시입니다.
 
 ONNX 가중치는 따로 받아서 `weights/`에 넣습니다.
 
@@ -76,16 +76,19 @@ python scripts/infer_onnx.py weights/diagram_roi.onnx results/04_balanced/locked
 ```
 
 - 입력은 색상 도식입니다. 이미 640×640으로 정규화된 도식이면 `--prepared`를 붙입니다.
-- v6(07) 실행 코드는 카메라 연동 시험 후 추가합니다.
+- 04 기준값을 정한 규칙은 [04 README](results/04_balanced/)에 있습니다.
 
 ## 학습
+
+모든 실험은 YOLOv8s, AdamW, 입력 640×640, seed 42입니다.
+
+- **06·07:** 학습 → 구조 가지치기 25% → 회복 학습 → INT8 양자화를 한 번에 하는 스크립트로 진행했습니다. 이 스크립트는 07 실행 코드와 함께 추가합니다.
+- **01\~04:** 아래 명령으로 학습했습니다.
 
 ```bash
 python scripts/fit.py diagram data weights/yolov8s.pt runs --plots
 python scripts/fit.py diagram data runs/diagram/weights/best.pt runs --plots --fine-tune
 ```
-
-모든 실험은 YOLOv8s, AdamW, 입력 640×640, seed 42입니다.
 
 <details>
 <summary>실험별 학습 설정</summary>
