@@ -1,0 +1,47 @@
+# Firebase configuration
+google-services.json
+
+# Private credentials
+firebase-key.json
+service-account*.json
+*-firebase-adminsdk-*.json
+*.key
+*.pem
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Python virtual environment
+.venv/
+venv/
+fcm-venv/
+
+# Python test and analysis cache
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Android signing keys
+*.jks
+*.keystore
+
+# Log files
+*.log
+
+# Temporary files
+*.tmp
+*.swp
+*.bak
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
