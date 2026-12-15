@@ -2,10 +2,8 @@
 
 # SSH identities and host records. The extensionless 1234 is a private key.
 .ssh/
-/twoface/1234
-/PI5/TwoFace_Pi5_test/twoface/1234
-/PI5/TwoFace_Pi5_test/twoface/1234.pub
-/twoface/1234~
+/Face_check/PI5/TwoFace_Pi5_test/config.json
+
 id_rsa
 id_rsa.*
 id_ed25519
