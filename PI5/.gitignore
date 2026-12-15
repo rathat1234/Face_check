@@ -2,7 +2,6 @@
 
 # SSH identities and host records. The extensionless 1234 is a private key.
 .ssh/
-/config.json
 
 id_rsa
 id_rsa.*
@@ -20,7 +19,7 @@ authorized_keys
 *.pfx
 
 # Local MQTT settings and credentials. Keep example files and params_v6.json.
-/config.json
+config.json
 .env
 .env.*
 !.env.example
