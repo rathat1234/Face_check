@@ -8,8 +8,10 @@ Raspberry Pi 5와 TOPST D3-G, AI-G를 이용한 안면 마비 의심 징후 탐�
 
 ## 1. 시스템 아키텍처
 
+**① 영상 획득 · 1차 추론 · AI-G 교차 검증**
+
 ```mermaid
-flowchart LR
+flowchart TD
     CAM[USB Webcam]
     subgraph PI["Raspberry Pi 5"]
         CAP[영상 획득]
@@ -24,18 +26,10 @@ flowchart LR
         SUB[MQTT Subscriber]
         VER[AI-G 검증 관리]
         DEC[최종 판정 / 상태 전환]
-        STATUS[(status.json)]
-        LOG[(JSONL 로그)]
-        WEB[HTTP Web Server]
-        NOTIFY[FCM 발송 모듈]
         BROKER --> SUB
         SUB --> DEC
-        SUB --> VER
+        SUB -->|위험 상태| VER
         VER --> DEC
-        DEC --> STATUS --> WEB
-        DEC --> LOG --> WEB
-        DEC --> NOTIFY
-        NOTIFY --> LOG
     end
     subgraph AI["TOPST AI-G"]
         NPU[YOLOv8s INT8 NPU 추론]
@@ -46,10 +40,31 @@ flowchart LR
     PUB -->|MQTT JSON / Binary| BROKER
     VER -->|SCP 이미지 / SSH 실행| NPU
     OUT -->|SSH stdout| VER
+```
+
+**② 최종 상태 관리 · 웹 대시보드 · 모바일 알림**
+
+```mermaid
+flowchart TD
+    subgraph D3["TOPST D3-G"]
+        DEC[최종 판정 / 상태 전환]
+        STATUS[(status.json)]
+        LOG[(JSONL 로그)]
+        WEB[HTTP Web Server]
+        NOTIFY[FCM 발송 모듈]
+        DEC --> STATUS
+        DEC --> LOG
+        DEC --> NOTIFY
+        STATUS --> WEB
+        LOG --> WEB
+        NOTIFY -->|발송 이력| LOG
+    end
     WEB -->|HTTP| BROWSER[Web Dashboard]
     NOTIFY -->|HTTPS| FCM[Firebase Cloud Messaging]
     FCM --> APP[Android App]
 ```
+
+첫 번째 구성도의 최종 판정 및 상태 전환 결과가 두 번째 구성도의 입력으로 사용된다.
 
 ### 1.1 장치별 역할
 
