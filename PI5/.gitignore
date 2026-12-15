@@ -2,10 +2,7 @@
 
 # SSH identities and host records. The extensionless 1234 is a private key.
 .ssh/
-/twoface/1234
-/PI5/TwoFace_Pi5_test/twoface/1234
-/PI5/TwoFace_Pi5_test/twoface/1234.pub
-/twoface/1234~
+
 id_rsa
 id_rsa.*
 id_ed25519
@@ -22,7 +19,7 @@ authorized_keys
 *.pfx
 
 # Local MQTT settings and credentials. Keep example files and params_v6.json.
-/config.json
+config.json
 .env
 .env.*
 !.env.example
