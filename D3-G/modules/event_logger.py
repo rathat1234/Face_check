@@ -15,6 +15,14 @@ STATE_CODES = {
     "check": "warning",
     "suspect": "risk",
 }
+FCM_ERRORS = {
+    "send_failed",
+    "sdk_unavailable",
+    "queue_full",
+    "queue_error",
+    "expired",
+    "stopped",
+}
 
 
 def now_iso():
@@ -88,6 +96,8 @@ class EventLogger:
         self._seen = set()
         self._legacy = set()
         self._eligible = set()
+        self._unclaimed = set()
+        self._inflight = set()
         self._results = {}
         # 화면의 최근 100건과 별개로 재시작 시 전체 이력에서 식별자를 복구한다.
         for row in _rows(self.events):
@@ -102,7 +112,9 @@ class EventLogger:
                     and type(row.get("fcm_sent")) is bool
                 ):
                     self._results[device, uid] = self._result_fields(
-                        row["fcm_sent"], row.get("fcm_completed_at")
+                        row["fcm_sent"],
+                        row.get("fcm_completed_at"),
+                        row.get("fcm_error"),
                     )
         except OSError:
             logging.exception("FCM 발송 이력 읽기 실패")
@@ -135,6 +147,7 @@ class EventLogger:
             if self._contains(device, camera, uid):
                 return False
             eligible = value.get("event_type") == "judgment" and entered_suspect(value)
+            pending = eligible and value.get("fcm_status") == "pending"
             row = {
                 **value,
                 "timestamp": value.get("timestamp") or now_iso(),
@@ -149,20 +162,39 @@ class EventLogger:
             if row.get("event_type") == "judgment":
                 row["prev_state"] = STATE_CODES[row["prev_level"]]
                 row["new_state"] = STATE_CODES[row["level"]]
+            if pending:
+                row["fcm_status"] = "pending"
             _append(self.events, row)
             self._remember(row)
+            if pending:
+                self._unclaimed.add((device, uid))
+            return True
+
+    def claim_fcm(self, device_id, event_id):
+        """현재 실행에서 새로 기록한 발송 대상만 한 번 인계한다."""
+        key = (device_id, event_id)
+        with self._lock:
+            if key not in self._unclaimed:
+                return False
+            self._unclaimed.remove(key)
+            self._inflight.add(key)
             return True
 
     @staticmethod
-    def _result_fields(success, completed_at):
+    def _result_fields(success, completed_at, error=None):
+        if success:
+            error = None
+        elif not isinstance(error, str) or error not in FCM_ERRORS:
+            error = "send_failed"
         return {
             "fcm_completed_at": completed_at,
-            "fcm_attempted": True,
+            "fcm_attempted": success or error == "send_failed",
             "fcm_sent": success,
             "fcm_status": "success" if success else "failed",
+            "fcm_error": error,
         }
 
-    def record_fcm_result(self, device_id, event_id, *, success: bool):
+    def record_fcm_result(self, device_id, event_id, *, success: bool, error=None):
         """실제 발송 모듈이 호출할 최종 결과 기록. 인증 정보나 응답 원문은 받지 않는다."""
         if type(success) is not bool:
             raise ValueError("success must be bool")
@@ -170,13 +202,41 @@ class EventLogger:
         with self._lock:
             if key not in self._eligible or key in self._results:
                 return False
-            result = self._result_fields(success, now_iso())
+            result = self._result_fields(success, now_iso(), error)
+            self._unclaimed.discard(key)
+            self._inflight.discard(key)
+            self._results[key] = result
             _append(
                 self.notifications,
                 {"device_id": device_id, "event_id": event_id, **result},
             )
-            self._results[key] = result
             return True
+
+    def _merge_result(self, device, row):
+        uid = row.get("event_id")
+        if not isinstance(device, str) or not isinstance(uid, str):
+            return
+        key = (device, uid)
+        result = self._results.get(key)
+        if result:
+            row.update(result)
+            row["alert_status"] = "발송 성공" if result["fcm_sent"] else "발송 실패"
+        elif (
+            row.get("fcm_status") == "pending"
+            and key not in self._unclaimed
+            and key not in self._inflight
+        ):
+            # 재시작 전의 미완료 요청은 전달 여부를 확정할 수 없다.
+            row.update(
+                fcm_status="unknown",
+                fcm_attempted=None,
+                fcm_sent=None,
+                alert_status="발송 결과 미확인",
+            )
+
+    def merge_current_result(self, device, row):
+        with self._lock:
+            self._merge_result(device, row)
 
     def recent_events(self):
         """기존 /api/events의 행 수와 순서를 유지하며 발송 결과를 합친다."""
@@ -187,13 +247,5 @@ class EventLogger:
                 logging.exception("이벤트 읽기 실패")
                 return []
             for row in rows:
-                device, uid = row.get("device_id"), row.get("event_id")
-                if not isinstance(device, str) or not isinstance(uid, str):
-                    continue
-                result = self._results.get((device, uid))
-                if result:
-                    row.update(result)
-                    row["alert_status"] = (
-                        "발송 성공" if result["fcm_sent"] else "발송 실패"
-                    )
+                self._merge_result(row.get("device_id"), row)
             return rows

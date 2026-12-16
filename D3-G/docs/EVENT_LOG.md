@@ -22,14 +22,14 @@
 
 ## FCM 결과
 
-마비 의심으로 진입한 판정만 `fcm_eligible=true`다. 현재 발송 모듈은 미연동 상태다. 대상 건에는 `fcm_status=not_configured`, 그 외에는 `not_required`를 기록하며 두 경우 모두 `fcm_attempted`와 `fcm_sent`는 false다.
+마비 의심으로 진입한 판정만 `fcm_eligible=true`다. [FCM 설정](FCM.md)을 적용하면 발송 대상의 최초 상태는 `pending`이다. 수신 FID가 없으면 `not_configured`, 발송 대상이 아니면 `not_required`로 기록한다.
 
-발송 모듈을 연결할 때는 요청의 최종 성공 또는 실패가 확정된 뒤 다음 함수를 호출한다.
+발송 작업자가 요청의 최종 성공 또는 실패를 다음 함수로 기록한다.
 
 ```python
-store.event_logger.record_fcm_result(device_id, event_id, success=success)
+store.event_logger.record_fcm_result(device_id, event_id, success=success, error=error)
 ```
 
 처음 받은 대상 건의 결과만 `notifications.jsonl`에 추가하고 true를 반환한다. 중복 결과와 발송 대상이 아닌 건은 false를 반환한다. 발송 시도 후에는 `fcm_attempted=true`이며 `fcm_status`는 `success` 또는 `failed`다. `fcm_sent`는 FCM 요청 성공 여부를 의미하며 단말 수신을 확인하는 값은 아니다.
 
-`GET /api/events`는 최근 100줄에서 손상된 행을 제외하고 장치명과 UUID가 일치하는 발송 결과를 합쳐 반환한다. 원본 판정 행은 수정하지 않는다.
+`GET /api/events`는 최근 100줄에서 손상된 행을 제외하고 장치명과 UUID가 일치하는 발송 결과를 합쳐 반환한다. 원본 판정 행은 수정하지 않는다. `GET /api/status`도 동일한 방법으로 현재 판정에 해당하는 결과만 반영한다. 재시작 전 결과가 남지 않은 요청은 `unknown`으로 표시하며 자동 재발송하지 않는다.
