@@ -30,13 +30,6 @@ class Receiver:
         self.partial = {camera: OrderedDict() for camera in cameras if camera}
         self.seen = {camera: OrderedDict() for camera in cameras if camera}
         self.lock = threading.Lock()
-        # 재시작 직후 재전송된 최근 판정도 다시 집계하지 않는다.
-        for row in state.store.recent_events():
-            camera = state.camera_b if row.get("camera") == "B" else state.camera_a
-            uid = row.get("event_id")
-            if camera and isinstance(uid, str) and row.get("face_detected") is True:
-                if row.get("state") in ("normal", "risk", "fail") or "raw_level" in row:
-                    self._remember(camera, "analysis", uid)
 
     def receive(self, topic: str, payload: bytes) -> None:
         """잘못된 메시지 하나로 Paho의 네트워크 스레드가 종료되지 않도록 한다."""
@@ -93,6 +86,8 @@ class Receiver:
             return
         if event_id is not None and not isinstance(event_id, str):
             raise ValueError("event id")
+        if event_id and self.state.store.recorded(camera, event_id):
+            return
         if not event_id or ("event", event_id) not in self.seen[camera]:
             self.state.receive(camera, "event", message)
             if event_id:
@@ -105,7 +100,9 @@ class Receiver:
             recent.popitem(last=False)
 
     def _pair(self, camera, uid, kind, value):
-        if ("analysis", uid) in self.seen[camera]:
+        if ("analysis", uid) in self.seen[camera] or self.state.store.recorded(
+            camera, uid
+        ):
             return
         pending = self.partial[camera]
         sample = pending.setdefault(uid, {})

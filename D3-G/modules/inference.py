@@ -7,6 +7,7 @@ import time
 from collections import OrderedDict
 
 from .aig_link import AIGLink
+from .event_logger import entered_suspect
 from .judge_link import judge
 from .logger import initial_status
 from .state_manager import StateManager
@@ -77,7 +78,12 @@ class InferenceWorker:
         status["devices"].update(
             {"camera": self.state.camera_connection(camera), "aig": "오류"}
         )
-        self.store.write(camera, status, log_event=True)
+        self.store.write(
+            camera,
+            status,
+            log_event=True,
+            log_fields={"event_type": "inference_error", "reason": "inference_error"},
+        )
 
     def _analyze(self, pi_name: str, event: dict) -> None:
         """통신 중에는 잠금을 풀고 응답 시 같은 얼굴이 남아 있는지 다시 확인한다."""
@@ -114,7 +120,7 @@ class InferenceWorker:
                 "latency_sec": round(time.monotonic() - started, 2),
                 "image_url": f"/captures/diagrams/{image_name}",
                 "alert_status": "발송 대상(미연동)"
-                if decision["level"] == "suspect"
+                if entered_suspect(decision)
                 else "미발송",
                 "event_id": event_id,
                 "devices": {
@@ -125,7 +131,17 @@ class InferenceWorker:
                 },
                 "class_scores": class_scores,
             }
-            self.store.write(pi_name, status, log_event=True)
+            self.store.write(
+                pi_name,
+                status,
+                log_event=True,
+                log_fields={
+                    "event_type": "judgment",
+                    "cnn_score": result["cnn_score"],
+                    "landmark_score": result["landmark_score"],
+                    "fused_score": result["fused_score"],
+                },
+            )
         logging.info(
             "판정 %s %s: %s → %s (%s)",
             pi_name,

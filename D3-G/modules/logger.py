@@ -1,28 +1,12 @@
-"""기존 카메라 상태 파일과 공용 JSONL 이벤트 저장소."""
+"""카메라 상태 파일 저장 및 이벤트 기록 연결."""
 
 import json
 import logging
-import math
 import threading
 import time
-from collections import deque
-from datetime import datetime
 from pathlib import Path
 
-
-def _finite_float(raw):
-    value = float(raw)
-    if not math.isfinite(value):
-        raise ValueError("유한하지 않은 숫자")
-    return value
-
-
-def _read_json(raw):
-    return json.loads(raw, parse_float=_finite_float, parse_constant=_finite_float)
-
-
-def now_iso():
-    return datetime.now().astimezone().isoformat(timespec="seconds")
+from .event_logger import EventLogger, now_iso, read_json
 
 
 def initial_status(state="offline", message="Pi 5 데이터 대기 중"):
@@ -52,7 +36,8 @@ class StatusStore:
     def __init__(self, data_dir: Path, camera_a: str, timeout: float):
         self.captures = data_dir / "captures"
         self.captures.mkdir(parents=True, exist_ok=True)
-        self.events = data_dir / "events.jsonl"
+        self.event_logger = EventLogger(data_dir)
+        self.events = self.event_logger.events
         self.camera_a = camera_a
         self.timeout = timeout
         self.lock = threading.RLock()
@@ -72,7 +57,7 @@ class StatusStore:
             try:
                 if time.time() - path.stat().st_mtime > self.timeout:
                     return initial_status("offline", "Pi 5 MQTT heartbeat 시간 초과")
-                value = _read_json(path.read_text(encoding="utf-8"))
+                value = read_json(path.read_text(encoding="utf-8"))
                 if not isinstance(value, dict) or not isinstance(
                     value.get("devices", {}), dict
                 ):
@@ -84,7 +69,12 @@ class StatusStore:
                 logging.exception("상태 읽기 실패: %s", path)
         return initial_status()
 
-    def write(self, camera: str, value: dict, log_event=False) -> None:
+    def recorded(self, camera, uid):
+        return self.event_logger.recorded(camera, self.label(camera), uid)
+
+    def write(
+        self, camera: str, value: dict, log_event=False, *, log_fields=None
+    ) -> None:
         path = self.status_path(camera)
         with self.lock:
             value["timestamp"] = value.get("timestamp") or now_iso()
@@ -98,29 +88,15 @@ class StatusStore:
             finally:
                 tmp.unlink(missing_ok=True)
             if log_event:
-                row = {"received_at": now_iso(), **value, "camera": self.label(camera)}
-                with self.events.open("a", encoding="utf-8") as stream:
-                    stream.write(
-                        json.dumps(row, ensure_ascii=False, allow_nan=False) + "\n"
+                try:
+                    self.event_logger.record(
+                        camera, self.label(camera), {**value, **(log_fields or {})}
+                    )
+                except (OSError, ValueError, TypeError):
+                    # 로그 오류를 AI-G 추론 실패로 오인해 확정 상태를 덮어쓰지 않는다.
+                    logging.exception(
+                        "이벤트 기록 실패: %s %s", camera, value.get("event_id")
                     )
 
     def recent_events(self) -> list:
-        """손상된 행이 있어도 나머지 최근 기록을 반환한다."""
-        with self.lock:
-            try:
-                with self.events.open("rb") as stream:
-                    lines = deque(stream, maxlen=100)
-            except FileNotFoundError:
-                return []
-            except OSError:
-                logging.exception("이벤트 읽기 실패")
-                return []
-        rows = []
-        for line in lines:
-            try:
-                row = _read_json(line)
-                if isinstance(row, dict):
-                    rows.append(row)
-            except (ValueError, RecursionError):
-                logging.warning("손상된 이벤트 행 건너뜀")
-        return rows
+        return self.event_logger.recent_events()
