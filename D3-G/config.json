@@ -1,5 +1,5 @@
 {
-  "team": "twoface",
+  "team": "two_face",
   "broker": "127.0.0.1",
   "mqtt_port": 1883,
   "pi_name": "cam1",
