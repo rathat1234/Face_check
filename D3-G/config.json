@@ -3,6 +3,7 @@
   "broker": "127.0.0.1",
   "mqtt_port": 1883,
   "pi_name": "cam1",
+  "pi_b_name": "cam2",
   "host": "0.0.0.0",
   "http_port": 8080,
   "heartbeat_timeout_sec": 9,
