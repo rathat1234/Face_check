@@ -214,6 +214,9 @@ class StateManager:
             if event_kind in ("enter", "leave"):
                 with self.lock:
                     entered = event_kind == "enter"
+                    presence = message.get("presence_id") or self.observations.get(
+                        pi_name, {}
+                    ).get("presence_id")
                     if not self._update_observation(
                         pi_name, message, entered, event=True
                     ):
@@ -232,7 +235,12 @@ class StateManager:
                         }
                     )
                     current["devices"]["camera"] = self.camera_connection(pi_name)
-                    self.store.write(pi_name, current, log_event=True)
+                    self.store.write(
+                        pi_name,
+                        current,
+                        log_event=True,
+                        log_fields={"event_type": event_kind, "presence_id": presence},
+                    )
 
     def camera_connection(self, pi_name):
         return "연결" if self.connected.get(pi_name) else "연결 끊김"
