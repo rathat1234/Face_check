@@ -327,7 +327,7 @@ def handle_event(event):
     status = {
         "state": result["state"], "face_detected": True, "score": result["score"],
         "cnn_score": round(cnn_score, 4), "landmark_score": round(float(landmark), 4),
-        "level": result["level"], "blink_count": None, "dwell_sec": None,
+        "level": result["level"], "blink_count": event.get("blink_count"), "dwell_sec": event.get("dwell_sec"),
         "latency_sec": round(time.time() - started, 2), "image_url": f"/captures/diagrams/{image_name}",
         "alert_status": "발송 대상(미연동)" if result["level"] == "suspect" else "미발송",
         "message": result["message"], "timestamp": now_iso(), "event_id": event_id,
