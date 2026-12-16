@@ -16,10 +16,11 @@ from .state_manager import StateManager
 class InferenceWorker:
     """AI-G는 한 번에 하나만 처리하고 카메라별 최신 대기 요청은 하나만 둔다."""
 
-    def __init__(self, state: StateManager, link: AIGLink):
+    def __init__(self, state: StateManager, link: AIGLink, sender=None):
         self.state = state
         self.store = state.store
         self.link = link
+        self.sender = sender
         self.ready = threading.Condition(state.lock)
         self.pending = OrderedDict()
         self.closed = False
@@ -131,7 +132,10 @@ class InferenceWorker:
                 },
                 "class_scores": class_scores,
             }
-            self.store.write(
+            notify = self.sender is not None and entered_suspect(decision)
+            if notify:
+                status.update(alert_status="발송 대기", fcm_status="pending")
+            recorded = self.store.write(
                 pi_name,
                 status,
                 log_event=True,
@@ -142,6 +146,18 @@ class InferenceWorker:
                     "fused_score": result["fused_score"],
                 },
             )
+        # 상태 잠금을 해제한 뒤 전달한다. 알림 오류로 추론 상태를 변경하지 않는다.
+        if notify and recorded:
+            try:
+                self.sender.submit(pi_name, event_id)
+            except Exception:
+                logging.error("FCM 큐 등록 실패 %s %s", pi_name, event_id)
+                try:
+                    self.store.event_logger.record_fcm_result(
+                        pi_name, event_id, success=False, error="queue_error"
+                    )
+                except Exception:
+                    logging.error("FCM 결과 기록 실패 %s %s", pi_name, event_id)
         logging.info(
             "판정 %s %s: %s → %s (%s)",
             pi_name,

@@ -9,6 +9,7 @@ from contextlib import ExitStack
 from modules.aig_link import AIGLink
 from modules.config_loader import load_config
 from modules.dashboard import Dashboard
+from modules.fcm_sender import FCMSender
 from modules.inference import InferenceWorker
 from modules.judge_link import load_params
 from modules.logger import StatusStore
@@ -29,13 +30,17 @@ def run(config: dict, stop: threading.Event) -> None:
         timeout=config["aig_timeout_sec"],
         min_conf=config["min_cnn_conf"],
     )
-    worker = InferenceWorker(state, link)
+    sender = FCMSender.from_env(store)
+    worker = InferenceWorker(state, link, sender)
     receiver = Receiver(config, state, worker.submit)
     with ExitStack() as stack:
         server = stack.enter_context(
             Dashboard((config["host"], config["http_port"]), state)
         )
         stack.callback(state.close)
+        if sender is not None:
+            sender.start()
+            stack.callback(sender.close)
         worker.start()
         stack.callback(worker.close)
         client = connect(config, receiver, stop)

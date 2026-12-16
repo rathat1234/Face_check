@@ -62,6 +62,7 @@ class StatusStore:
                     value.get("devices", {}), dict
                 ):
                     raise ValueError("invalid status")
+                self.event_logger.merge_current_result(camera, value)
                 return value
             except FileNotFoundError:
                 pass
@@ -74,7 +75,8 @@ class StatusStore:
 
     def write(
         self, camera: str, value: dict, log_event=False, *, log_fields=None
-    ) -> None:
+    ) -> bool:
+        """상태 저장 후 새 이벤트를 기록했을 때만 True를 반환한다."""
         path = self.status_path(camera)
         with self.lock:
             value["timestamp"] = value.get("timestamp") or now_iso()
@@ -89,7 +91,7 @@ class StatusStore:
                 tmp.unlink(missing_ok=True)
             if log_event:
                 try:
-                    self.event_logger.record(
+                    return self.event_logger.record(
                         camera, self.label(camera), {**value, **(log_fields or {})}
                     )
                 except (OSError, ValueError, TypeError):
@@ -97,6 +99,7 @@ class StatusStore:
                     logging.exception(
                         "이벤트 기록 실패: %s %s", camera, value.get("event_id")
                     )
+            return False
 
     def recent_events(self) -> list:
         return self.event_logger.recent_events()

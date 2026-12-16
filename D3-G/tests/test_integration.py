@@ -208,6 +208,10 @@ class Integration(unittest.TestCase):
             with (
                 ThreadPoolExecutor(1) as pool,
                 patch("main.load_config", return_value=config),
+                patch.dict("os.environ", {"D3G_FCM_FID": "test-fid"}),
+                patch(
+                    "modules.fcm_sender.FirebaseTransport.send", return_value="ok"
+                ) as send,
                 patch(
                     "modules.aig_link.AIGLink._run",
                     return_value=Mock(
@@ -225,6 +229,19 @@ class Integration(unittest.TestCase):
                 result = main.main()
                 task.result(timeout=10)
                 self.assertEqual(result, 0)
+                self.assertCountEqual(
+                    [call.args[0] for call in send.call_args_list], ["A", "B"]
+                )
+                notifications = (self.root / "notifications.jsonl").read_text(
+                    encoding="utf-8"
+                )
+                self.assertEqual(
+                    [
+                        json.loads(line)["fcm_sent"]
+                        for line in notifications.splitlines()
+                    ],
+                    [True, True],
+                )
         self.assertEqual(previous, signal.getsignal(signal.SIGINT))
         self.assertFalse(set(threading.enumerate()) - before)
         with socket.socket() as probe:
