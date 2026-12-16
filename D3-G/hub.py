@@ -281,7 +281,7 @@ def handle_event(event):
         status = read_status()
         status["state"] = "active"
         status["face_detected"] = True
-        status["message"] = "얼굴 감지 · 분석 대기 중"
+        status["message"] = "얼굴 감지"
         status["event_id"] = event_id
         status["presence_id"] = event.get("presence_id")
         write_status(status, log_event=True)
