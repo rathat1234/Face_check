@@ -5,7 +5,7 @@
   "pi_name": "cam1",
   "host": "0.0.0.0",
   "http_port": 8080,
-  "heartbeat_timeout_sec": 3,
+  "heartbeat_timeout_sec": 9,
   "data_dir": "data",
   "aig": "root@10.10.16.88",
   "aig_model": "/home/root/twoface/twoface_quantized_m30/",
