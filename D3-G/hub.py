@@ -1,5 +1,6 @@
 """D3-G hub: MQTT Pi receiver, AI-G m30 link, state/event storage and dashboard server."""
 import base64
+from collections import deque
 import json
 import queue
 import re
@@ -7,14 +8,15 @@ import threading
 import time
 from datetime import datetime
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 from urllib.parse import urlparse
+from uuid import UUID
 
 from aig_link import AIGLink
 from common import CONFIG, ROOT, TEAM, connect, topic, unpack
 from judge_link import judge
+from state_manager import StateManager
 
-DATA = Path("/root/two_face/Face_check/D3-G/data").resolve()
+DATA = (ROOT / CONFIG.get("data_dir", "data")).resolve()
 CAPTURES = DATA / "captures"
 STATUS_PATH = DATA / "status.json"
 EVENTS_PATH = DATA / "events.jsonl"
@@ -23,27 +25,30 @@ DATA.mkdir(parents=True, exist_ok=True)
 LOCK = threading.RLock()
 EVENT_QUEUE = queue.Queue(maxsize=int(CONFIG.get("queue_size", 16)))
 PI_NAME = CONFIG.get("pi_name", "cam1")
-LAST_PI_MESSAGE = 0.0
-PI_ONLINE = False
-CAMERA_INFO = {}
-SEEN_IDS = set()
+PI_NAMES = CONFIG.get("pi_names") or [PI_NAME]
+STATES = StateManager()
+ONLINE = {}
+GENERATION = {}  # 연결 또는 분석 오류 전에 대기하던 결과를 무효화한다.
+LAST_CONTROL_TS = {}
+LATEST = {}
+IN_FLIGHT = set()
 PENDING_SAMPLES = {}
-SAMPLE_LOCK = threading.RLock()
+LAST_FRAME = {}
+FRAME_SAVE_INTERVAL = 5.0
 AIG = AIGLink(CONFIG["aig"], CONFIG["aig_model"], DATA / "incoming",
               timeout=int(CONFIG.get("aig_timeout_sec", 35)),
               min_conf=float(CONFIG.get("min_cnn_conf", 0.25)))
 
-# 파일 전역 변수
-last_frame_save = 0.0
-FRAME_SAVE_INTERVAL = 5.0  # 초
-
-try:
-    for line in EVENTS_PATH.read_text(encoding="utf-8").splitlines()[-2000:]:
-        saved_event = json.loads(line)
-        if saved_event.get("event_id"):
-            SEEN_IDS.add(str(saved_event["event_id"]))
-except (OSError, ValueError):
-    pass
+# 기존 로그의 최근 2,000건을 복원한다. 손상된 한 줄은 건너뛴다.
+if EVENTS_PATH.is_file():
+    with EVENTS_PATH.open(encoding="utf-8") as stream:
+        for line in deque(stream, maxlen=2000):
+            try:
+                saved = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(saved, dict) and saved.get("event_id"):
+                STATES.remember(saved.get("device_id", PI_NAME), str(saved["event_id"]))
 
 
 def now_iso():
@@ -81,173 +86,163 @@ def write_status(value, log_event=False):
             with EVENTS_PATH.open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps({"received_at": now_iso(), **value}, ensure_ascii=False) + "\n")
 
-def receive_sample(kind, payload):
+
+def receive_sample(device_id, kind, payload):
     if kind == "result":
         result = unpack(payload)
-
-        if not isinstance(result, dict):
-            raise ValueError("Invalid result JSON")
-
-        sample_id = str(result.get("id") or "")
-
-        if not sample_id:
-            raise ValueError("Result ID missing")
-
-        with SAMPLE_LOCK:
-            sample = PENDING_SAMPLES.setdefault(sample_id, {})
-            sample["result"] = result
-
+        if not isinstance(result, dict) or result.get("cam", device_id) != device_id:
+            return
+        try:
+            sample_id = UUID(str(result.get("id"))).hex
+        except ValueError:
+            return
+        if not isinstance(result.get("presence_id"), str) or not isinstance(result.get("seq"), int):
+            return
+        value = result
     elif kind == "diagram":
-        if len(payload) < 17:
-            raise ValueError("Invalid diagram payload")
-
+        if payload[16:24] != b"\x89PNG\r\n\x1a\n":
+            return
         sample_id = payload[:16].hex()
-        png_data = payload[16:]
-
-        if not png_data.startswith(b"\x89PNG\r\n\x1a\n"):
-            raise ValueError("Invalid PNG payload")
-
-        with SAMPLE_LOCK:
-            sample = PENDING_SAMPLES.setdefault(sample_id, {})
-            sample["diagram"] = png_data
-
+        value = payload[16:]
     else:
         return
 
-    with SAMPLE_LOCK:
-        sample = PENDING_SAMPLES.get(sample_id)
-
-        if not sample or "result" not in sample or "diagram" not in sample:
+    key = (device_id, sample_id)
+    with LOCK:
+        if key in IN_FLIGHT or STATES.seen(*key):
             return
-
+        if kind == "result":
+            presence = result["presence_id"]
+            if not STATES.start(device_id, presence) or not STATES.is_current(device_id, presence, result["seq"]):
+                PENDING_SAMPLES.pop(key, None)
+                return
+        # 한쪽 메시지만 도착한 항목이 무한히 쌓이지 않도록 제한한다.
+        if key not in PENDING_SAMPLES and len(PENDING_SAMPLES) >= 128:
+            del PENDING_SAMPLES[next(iter(PENDING_SAMPLES))]
+        sample = PENDING_SAMPLES.setdefault(key, {})
+        sample[kind] = value
+        if "result" not in sample or "diagram" not in sample:
+            return
+        del PENDING_SAMPLES[key]
         result = sample["result"]
-        diagram = sample["diagram"]
-        del PENDING_SAMPLES[sample_id]
+        event = {
+            "generation": GENERATION.get(device_id, 0),
+            "kind": "analysis", "event_id": sample_id, "device_id": device_id,
+            "presence_id": result["presence_id"], "seq": result["seq"],
+            "landmark_score": result.get("landmark_score"),
+            "diagram_png": base64.b64encode(sample["diagram"]).decode("ascii"),
+        }
+        try:
+            EVENT_QUEUE.put_nowait(event)
+            IN_FLIGHT.add(key)
+        except queue.Full:
+            print(f"[MQTT] event queue full: {sample_id}")
 
-    event = {
-        "kind": "analysis",
-        "event_id": sample_id,
-        "landmark_score": result.get("landmark_score"),
-        "diagram_png": base64.b64encode(diagram).decode("ascii"),
-        "result": result,
-    }
 
-    try:
-        EVENT_QUEUE.put_nowait(event)
-        print(f"[MQTT] Result + Diagram paired: {sample_id}")
-    except queue.Full:
-        print(f"[MQTT] event queue full: {sample_id}")
+def publish_status(device_id, status, log_event=False):
+    # 대시보드 API는 기존 단일 상태 형식, 내부에는 장치별 최신 값을 보관한다.
+    status["device_id"] = device_id
+    status["timestamp"] = now_iso()
+    LATEST[device_id] = status
+    write_status(status, log_event=log_event)
+
+
+def handle_presence(device_id, kind, message):
+    """추론 큐를 기다리지 않고 감지 종료를 먼저 반영한다."""
+    presence = message.get("presence_id")
+    event_id = message.get("id")
+    if event_id is not None and not isinstance(event_id, str):
+        return
+    if presence is not None and not isinstance(presence, str):
+        return
+    if kind == "event" and message.get("kind") not in ("enter", "leave"):
+        return
+    with LOCK:
+        if event_id and STATES.seen(device_id, event_id):
+            return
+        ts = message.get("ts")
+        if isinstance(ts, (int, float)):
+            if ts < LAST_CONTROL_TS.get(device_id, 0):
+                return
+            LAST_CONTROL_TS[device_id] = ts
+        if kind == "status":
+            ONLINE[device_id] = bool(message.get("online"))
+        elif message.get("kind") == "enter":
+            ONLINE[device_id] = True
+        online = ONLINE.get(device_id, True)
+        leaving = message.get("kind") == "leave"
+        error = message.get("state") == "error"
+        absent = leaving or message.get("face_detected") is False
+        if not online or absent or error:
+            if leaving and not STATES.end(device_id, presence):
+                return
+            if not leaving:
+                if absent:
+                    STATES.end(device_id)
+                else:
+                    STATES.interrupt(device_id)
+            GENERATION[device_id] = GENERATION.get(device_id, 0) + 1
+            for key in list(PENDING_SAMPLES):
+                if key[0] == device_id:
+                    del PENDING_SAMPLES[key]
+            if not online:
+                status = initial_status("offline", "Pi 5 연결 종료")
+            elif error:
+                status = initial_status("fail", "카메라 또는 분석 오류")
+            else:
+                status = initial_status("idle", "얼굴 없음 · 대기 중")
+        else:
+            if not STATES.start(device_id, presence):
+                return
+            last = LATEST.get(device_id)
+            if last and last.get("presence_id") == presence and last.get("face_detected"):
+                status = {**last, "devices": dict(last["devices"])}
+            else:
+                status = initial_status("idle", "얼굴 감지 · 분석 대기 중")
+                status.update(face_detected=True, presence_id=presence)
+        status["devices"]["camera"] = "연결" if online and message.get("camera", True) else "연결 끊김"
+        if kind == "event":
+            status["event_id"] = event_id
+            status["presence_id"] = presence
+            if event_id:
+                STATES.remember(device_id, event_id)
+        publish_status(device_id, status, log_event=kind == "event")
+
 
 def on_mqtt(topic_name, payload):
-    global LAST_PI_MESSAGE, PI_ONLINE, CAMERA_INFO, last_frame_save
-
     parts = topic_name.split("/")
-
-    if len(parts) != 3 or parts[0] != TEAM or parts[1] != PI_NAME:
+    if len(parts) != 3 or parts[0] != TEAM or parts[1] not in PI_NAMES:
         return
-
-    kind = parts[2]
-    LAST_PI_MESSAGE = time.time()
-
-    # FRAME: JPEG 바이너리
+    _, device_id, kind = parts
     if kind == "frame":
         now = time.monotonic()
-
-        if now - last_frame_save < FRAME_SAVE_INTERVAL:
+        if now - LAST_FRAME.get(device_id, 0.0) < FRAME_SAVE_INTERVAL:
             return
-
-        last_frame_save = now
-
+        LAST_FRAME[device_id] = now
         frame_dir = CAPTURES / "frames"
         frame_dir.mkdir(parents=True, exist_ok=True)
-        frame_path = frame_dir / f"frame_{time.time_ns()}.jpg"
-        frame_path.write_bytes(payload)
-        return
+        (frame_dir / f"frame_{time.time_ns()}.jpg").write_bytes(payload)
+    elif kind in ("result", "diagram"):
+        receive_sample(device_id, kind, payload)
+    elif kind in ("status", "event"):
+        message = unpack(payload)
+        if isinstance(message, dict) and message.get("cam", device_id) == device_id:
+            handle_presence(device_id, kind, message)
 
-    # DIAGRAM: UUID 16 bytes + PNG
-    if kind == "diagram":
-        receive_sample("diagram", payload)
-        return
 
-    # RESULT: JSON
-    if kind == "result":
-        receive_sample("result", payload)
-        return
+def current_sample(event):
+    device = event["device_id"]
+    return (ONLINE.get(device, True)
+            and event["generation"] == GENERATION.get(device, 0)
+            and STATES.is_current(device, event["presence_id"], event["seq"])
+            and not STATES.seen(device, event["event_id"]))
 
-    # STATUS / EVENT: JSON
-    message = unpack(payload)
-
-    if not isinstance(message, dict):
-        print(f"[MQTT] invalid JSON on {topic_name}")
-        return
-
-    if kind == "status":
-        PI_ONLINE = bool(message.get("online"))
-        CAMERA_INFO = message
-
-        with LOCK:
-            current = read_status()
-
-            current["timestamp"] = now_iso()
-            current["face_detected"] = bool(
-                message.get("face_detected", False)
-            )
-            current["presence_id"] = message.get("presence_id")
-            current["state"] = message.get("state", "idle")
-
-            current.setdefault("devices", {})
-            current["devices"]["camera"] = (
-                "연결" if message.get("camera") else "연결 끊김"
-            )
-            current["devices"]["d3g"] = "연결"
-
-            current["message"] = (
-                "얼굴 감지 중"
-                if current["face_detected"]
-                else "카메라 연결 · 얼굴 대기 중"
-            )
-
-            if not PI_ONLINE:
-                current = initial_status("offline", "Pi 5 연결 종료")
-                current["devices"]["camera"] = "연결 끊김"
-
-            write_status(current)
-
-    elif kind == "event":
-        event_kind = message.get("kind")
-
-        print(f"[MQTT] event: {event_kind}")
-
-        if event_kind in ("enter", "leave"):
-            try:
-                EVENT_QUEUE.put_nowait(message)
-            except queue.Full:
-                print("[MQTT] event queue full")
 
 def handle_event(event):
-    global PI_ONLINE
-    kind = event.get("kind")
-    event_id = str(event.get("event_id") or f"pi5-{int(time.time() * 1000)}")
-    if kind == "leave":
-        status = initial_status("idle", "얼굴 없음 · 대기 중")
-        status["devices"].update({"camera": "연결" if PI_ONLINE else "연결 끊김", "aig": "대기"})
-        status["event_id"] = event_id
-        write_status(status, log_event=True)
-        return
-
-    if kind == "enter":
-        status = read_status()
-        status["state"] = "active"
-        status["face_detected"] = True
-        status["message"] = "얼굴 감지 · 분석 대기 중"
-        status["event_id"] = event_id
-        status["presence_id"] = event.get("presence_id")
-        write_status(status, log_event=True)
-        return
-    
+    device_id = event.get("device_id", PI_NAME)
+    event_id = event["event_id"]
+    kind = event["kind"]
     if kind == "final":
-        print("[DEBUG] FINAL branch entered")
-        print("[DEBUG] CAPTURES:", CAPTURES)
         final = event.get("status")
         encoded = event.get("diagram_png")
         if not isinstance(final, dict) or not encoded:
@@ -263,9 +258,13 @@ def handle_event(event):
         status = dict(final)
         status.update({"event_id": event_id, "image_url": f"/captures/diagrams/{image_name}", "timestamp": now_iso()})
         status.setdefault("devices", {})["d3g"] = "연결"
-        status["devices"]["camera"] = "연결" if PI_ONLINE else "연결 끊김"
+        status["devices"]["camera"] = "연결" if ONLINE.get(device_id) else "연결 끊김"
         write_status(status, log_event=True)
         return
+
+    with LOCK:
+        if not current_sample(event):
+            return
 
     encoded = event.get("diagram_png") or event.get("diagram_jpg")
     landmark = event.get("landmark_score")
@@ -282,34 +281,66 @@ def handle_event(event):
     diagram_dir = CAPTURES / "diagrams"
     diagram_dir.mkdir(parents=True, exist_ok=True)
     (diagram_dir / image_name).write_bytes(image_bytes)
-    status = {
+    with LOCK:
+        # AI-G 응답을 기다리는 동안 leave 또는 새 enter가 도착할 수 있다.
+        if not current_sample(event):
+            return
+        transition = STATES.update(
+            device_id, event_id, event["presence_id"], event["seq"],
+            result["level"], result["fused_score"],
+        )
+        if transition is None:
+            return
+        message = {
+            "idle": "얼굴 감지 · 분석 대기 중",
+            "normal": "AI 출력은 의료 진단을 대체하지 않습니다.",
+            "warning": "비대칭 약간 의심 · 다시 촬영해 주세요 (의료 진단 아님)",
+            "risk": "얼굴 비대칭 의심 · 확인 필요 (의료 진단 아님)",
+        }[transition["state"]]
+        if transition["candidate_state"]:
+            message += f" · 상태 전환 확인 중 ({transition['consecutive_count']}/3)"
         status = {
-        "state": "normal" if result["level"] == "normal" else "risk",
-        "face_detected": True,
-        "score": result["score"],
-        "cnn_score": round(cnn_score, 4), "landmark_score": round(float(landmark), 4),
-        "level": result["level"], "blink_count": None, "dwell_sec": None,
-        "latency_sec": round(time.time() - started, 2), "image_url": f"/captures/diagrams/{image_name}",
-        "alert_status": "발송 대상(미연동)" if result["level"] == "suspect" else "미발송",
-        "message": result["message"], "timestamp": now_iso(), "event_id": event_id,
-        "devices": {"d3g": "연결", "aig": "m30 NPU", "camera": "연결" if PI_ONLINE else "연결 끊김", "sms": "미연동"},
-        "class_scores": class_scores,
-    }
-    write_status(status, log_event=True)
-    print(f"[판정] {event_id}: {result['level']} {result['score']} ({status['latency_sec']}s)")
+            **transition,
+            "event_id": event_id, "seq": event["seq"], "presence_id": event["presence_id"],
+            "face_detected": True, "score": result["score"],
+            "cnn_score": round(cnn_score, 4), "landmark_score": round(float(landmark), 4),
+            "blink_count": None, "dwell_sec": None,
+            "latency_sec": round(time.time() - started, 2),
+            "image_url": f"/captures/diagrams/{image_name}",
+            "alert_status": "발송 대상(미연동)" if transition["state"] == "risk" else "미발송",
+            "message": message,
+            "devices": {"d3g": "연결", "aig": "m30 NPU", "camera": "연결", "sms": "미연동"},
+            "class_scores": class_scores,
+        }
+        publish_status(device_id, status, log_event=True)
+        print(f"[판정] {event_id}: {status['raw_level']} → {status['state']} {status['score']}")
+
+
+def process_event(event):
+    try:
+        handle_event(event)
+    except Exception as error:
+        print(f"[추론 오류] {event.get('event_id')}: {error}")
+        with LOCK:
+            if event.get("kind") != "analysis" or not current_sample(event):
+                return
+            device_id = event["device_id"]
+            STATES.interrupt(device_id)
+            STATES.remember(device_id, event["event_id"])
+            status = initial_status("fail", f"AI-G 추론 실패: {str(error)[:120]}")
+            status.update(event_id=event["event_id"], presence_id=event["presence_id"], seq=event["seq"])
+            status["devices"].update({"camera": "연결", "aig": "오류"})
+            publish_status(device_id, status, log_event=True)
+    finally:
+        with LOCK:
+            IN_FLIGHT.discard((event.get("device_id"), event.get("event_id")))
 
 
 def inference_worker():
     while True:
         event = EVENT_QUEUE.get()
         try:
-            handle_event(event)
-        except Exception as error:
-            print(f"[추론 오류] {event.get('event_id')}: {error}")
-            status = initial_status("fail", f"AI-G 추론 실패: {str(error)[:120]}")
-            status["event_id"] = event.get("event_id")
-            status["devices"].update({"camera": "연결" if PI_ONLINE else "연결 끊김", "aig": "오류"})
-            write_status(status, log_event=True)
+            process_event(event)
         finally:
             EVENT_QUEUE.task_done()
 
@@ -353,11 +384,9 @@ class Handler(SimpleHTTPRequestHandler):
 
 def main():
     subscriptions = [
-    topic(PI_NAME, "frame"),
-    topic(PI_NAME, "status"),
-    topic(PI_NAME, "event"),
-    topic(PI_NAME, "result"),
-    topic(PI_NAME, "diagram"),
+        topic(device, kind)
+        for device in PI_NAMES
+        for kind in ("frame", "status", "event", "result", "diagram")
     ]
 
     client = connect("hub", on_mqtt, subscriptions,
