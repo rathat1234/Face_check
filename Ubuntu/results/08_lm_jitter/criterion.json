@@ -1,0 +1,16 @@
+{
+ "primary": "val landmark-only balanced accuracy, mean of (clean photos, 0.5 % jitter x20 draws), line = clean-val point where recall == specificity (same rule as params_v6 threshold)",
+ "tie": "if within 1.0 %p of the best, take the smallest k (least change to the features)",
+ "reason": "the live failure is a score shift under jitter; a model must stay good on clean photos AND keep normal faces below the line when points shake. Test is not used.",
+ "candidates_k": [
+  0.0,
+  0.0025,
+  0.005,
+  0.0075,
+  0.01
+ ],
+ "aug_copies": 20,
+ "eval_k": 0.005,
+ "val_draws": 20,
+ "written": "2026-12-16 12:48:20"
+}
