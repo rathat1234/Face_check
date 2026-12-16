@@ -26,6 +26,7 @@ PI_NAME = CONFIG.get("pi_name", "cam1")
 LAST_PI_MESSAGE = 0.0
 PI_ONLINE = False
 CAMERA_INFO = {}
+OBSERVATION = None
 SEEN_IDS = set()
 PENDING_SAMPLES = {}
 SAMPLE_LOCK = threading.RLock()
@@ -36,6 +37,9 @@ AIG = AIGLink(CONFIG["aig"], CONFIG["aig_model"], DATA / "incoming",
 # 파일 전역 변수
 last_frame_save = 0.0
 FRAME_SAVE_INTERVAL = 5.0  # 초
+HEARTBEAT_TIMEOUT = float(CONFIG.get("heartbeat_timeout_sec", 12))
+FRAME_READY = threading.Condition()
+LATEST_FRAME = None
 
 try:
     for line in EVENTS_PATH.read_text(encoding="utf-8").splitlines()[-2000:]:
@@ -61,7 +65,7 @@ def initial_status(state="offline", message="Pi 5 데이터 대기 중"):
 def read_status():
     with LOCK:
         try:
-            if time.time() - STATUS_PATH.stat().st_mtime > float(CONFIG.get("heartbeat_timeout_sec", 12)):
+            if time.time() - STATUS_PATH.stat().st_mtime > HEARTBEAT_TIMEOUT:
                 return initial_status("offline", "Pi 5 MQTT heartbeat 시간 초과")
             value = json.loads(STATUS_PATH.read_text(encoding="utf-8"))
             if not isinstance(value, dict):
@@ -80,6 +84,34 @@ def write_status(value, log_event=False):
         if log_event:
             with EVENTS_PATH.open("a", encoding="utf-8") as stream:
                 stream.write(json.dumps({"received_at": now_iso(), **value}, ensure_ascii=False) + "\n")
+
+def update_observation(message, face_detected, *, leave_event=False):
+    global OBSERVATION
+
+    presence_id = message.get("presence_id")
+    now = time.monotonic()
+    with LOCK:
+        previous_id = OBSERVATION["presence_id"] if OBSERVATION else None
+        new_presence = (
+            previous_id is not None and presence_id is not None and previous_id != presence_id
+        )
+        if not face_detected:
+            if not (leave_event and new_presence):
+                OBSERVATION = None
+            return
+
+        if (
+            OBSERVATION is None
+            or new_presence
+            or now - OBSERVATION["last_seen"] >= HEARTBEAT_TIMEOUT
+        ):
+            OBSERVATION = {"started_at": now, "presence_id": None, "blink_count": None}
+        OBSERVATION["last_seen"] = now
+        if presence_id is not None:
+            OBSERVATION["presence_id"] = presence_id
+        blink_count = message.get("blink_count")
+        if type(blink_count) is int and blink_count >= 0:
+            OBSERVATION["blink_count"] = blink_count
 
 def receive_sample(kind, payload):
     if kind == "result":
@@ -139,7 +171,7 @@ def receive_sample(kind, payload):
         print(f"[MQTT] event queue full: {sample_id}")
 
 def on_mqtt(topic_name, payload):
-    global LAST_PI_MESSAGE, PI_ONLINE, CAMERA_INFO, last_frame_save
+    global LAST_PI_MESSAGE, PI_ONLINE, CAMERA_INFO, last_frame_save, LATEST_FRAME
 
     parts = topic_name.split("/")
 
@@ -151,7 +183,12 @@ def on_mqtt(topic_name, payload):
 
     # FRAME: JPEG 바이너리
     if kind == "frame":
+        if not payload.startswith(b"\xff\xd8") or not payload.endswith(b"\xff\xd9"):
+            return
         now = time.monotonic()
+        with FRAME_READY:
+            LATEST_FRAME = (now, payload)
+            FRAME_READY.notify_all()
 
         if now - last_frame_save < FRAME_SAVE_INTERVAL:
             return
@@ -159,9 +196,12 @@ def on_mqtt(topic_name, payload):
         last_frame_save = now
 
         frame_dir = CAPTURES / "frames"
-        frame_dir.mkdir(parents=True, exist_ok=True)
-        frame_path = frame_dir / f"frame_{time.time_ns()}.jpg"
-        frame_path.write_bytes(payload)
+        try:
+            frame_dir.mkdir(parents=True, exist_ok=True)
+            frame_path = frame_dir / f"frame_{time.time_ns()}.jpg"
+            frame_path.write_bytes(payload)
+        except OSError as error:
+            print(f"[MQTT] 카메라 프레임 저장 실패: {error}")
         return
 
     # DIAGRAM: UUID 16 bytes + PNG
@@ -192,6 +232,7 @@ def on_mqtt(topic_name, payload):
             current["face_detected"] = bool(
                 message.get("face_detected", False)
             )
+            update_observation(message, PI_ONLINE and current["face_detected"])
             current["presence_id"] = message.get("presence_id")
             current["state"] = message.get("state", "idle")
 
@@ -219,6 +260,7 @@ def on_mqtt(topic_name, payload):
         print(f"[MQTT] event: {event_kind}")
 
         if event_kind in ("enter", "leave"):
+            update_observation(message, event_kind == "enter", leave_event=event_kind == "leave")
             try:
                 EVENT_QUEUE.put_nowait(message)
             except queue.Full:
@@ -327,10 +369,55 @@ class Handler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def send_camera_stream(self):
+        self.close_connection = True
+        self.connection.settimeout(HEARTBEAT_TIMEOUT)
+        previous_frame = None
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+
+            while True:
+                with FRAME_READY:
+                    ready = FRAME_READY.wait_for(
+                        lambda: LATEST_FRAME is not None
+                        and LATEST_FRAME is not previous_frame
+                        and time.monotonic() - LATEST_FRAME[0] < HEARTBEAT_TIMEOUT,
+                        timeout=HEARTBEAT_TIMEOUT,
+                    )
+                    if not ready:
+                        return
+                    previous_frame = LATEST_FRAME
+
+                _, jpeg = previous_frame
+                header = f"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\n\r\n"
+                self.wfile.write(header.encode("ascii"))
+                self.wfile.write(jpeg)
+                self.wfile.write(b"\r\n")
+        except OSError:
+            # Clients can disconnect while waiting for or reading a frame.
+            return
+
     def do_GET(self):
         path = urlparse(self.path).path
         if path == "/api/status":
-            return self.send_json(read_status())
+            with LOCK:
+                status = read_status()
+                now = time.monotonic()
+                if OBSERVATION and now - OBSERVATION["last_seen"] < HEARTBEAT_TIMEOUT:
+                    status["dwell_sec"] = int(now - OBSERVATION["started_at"])
+                    if OBSERVATION["blink_count"] is not None:
+                        status["blink_count"] = OBSERVATION["blink_count"]
+            with FRAME_READY:
+                status["camera_stream_available"] = (
+                    LATEST_FRAME is not None and time.monotonic() - LATEST_FRAME[0] < HEARTBEAT_TIMEOUT
+                )
+            return self.send_json(status)
+        if path == "/api/camera.mjpg":
+            return self.send_camera_stream()
         if path == "/api/events":
             try:
                 rows = [json.loads(line) for line in EVENTS_PATH.read_text(encoding="utf-8").splitlines()[-100:]]
