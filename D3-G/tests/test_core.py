@@ -296,13 +296,61 @@ class Regression(unittest.TestCase):
     def test_check_and_repeated_analyses(self):
         self.link.infer.return_value = (0.5, {})
         self.start()
-        for n in (1, 2):
+        for n in (1, 2, 3, 4):
             self.sample("a", n, 0.25)
             row = self.events(n)[-1]
+            self.assertEqual((row["seq"], row["raw_level"]), (n, "check"))
             self.assertEqual(
-                (row["level"], row["state"], row["alert_status"]),
-                ("check", "risk", "미발송"),
+                (row["level"], row["state"]),
+                (None, "active") if n < 3 else ("check", "risk"),
             )
+            self.assertEqual(row["alert_status"], "미발송")
+            self.assertEqual(row["state_changed"], n == 3)
+            self.assertEqual(row["consecutive_count"], n if n <= 3 else 0)
+            self.send(
+                "a",
+                "status",
+                dict(online=True, camera=True, face_detected=True, presence_id="p"),
+            )
+            self.assertEqual(self.store.read("a")["seq"], n)
+
+    def test_duplicate_and_out_of_order_cannot_replace_pending(self):
+        self.link.infer.return_value = (0.5, {})
+        self.sample("a", 2, 0.25)
+        self.sample("a", 1, 0.95)
+        self.sample("a", 2, 0.95, reverse=True)
+        self.start()
+        self.assertEqual(self.events(1)[0]["seq"], 2)
+        self.sample("a", 2, 0.95)
+        self.sample("a", 3, 0.25)
+        self.assertEqual(self.events(2)[-1]["consecutive_count"], 2)
+        self.assertEqual(self.link.infer.call_count, 2)
+        # 새 수신기에서도 최근 판정 UUID의 재전송은 추론으로 넘기지 않는다.
+        submit = Mock()
+        self.receiver = Receiver(self.config, self.state, submit)
+        self.sample("a", 3)
+        submit.assert_not_called()
+        self.sample("b", 3)
+        submit.assert_called_once()
+
+    def test_confirmed_level_message_and_failure_interrupt(self):
+        self.link.infer.side_effect = (
+            [(0.5, {})] * 3 + [TimeoutError()] + [(0.5, {})] * 3
+        )
+        self.start()
+        with self.assertLogs(level="ERROR"):
+            for n, score in enumerate((0.9, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01), 1):
+                self.sample("a", n, score)
+                rows = self.events(n)
+        self.assertEqual(
+            [row.get("level") for row in rows],
+            ["suspect"] * 3 + [None] + ["suspect", "suspect", "normal"],
+        )
+        self.assertEqual(rows[3]["state"], "fail")
+        self.assertEqual(rows[4]["consecutive_count"], 1)
+        self.assertEqual(rows[4]["message"], rows[0]["message"])
+        self.assertEqual(rows[4]["raw_level"], "normal")
+        self.assertEqual(rows[6]["reason"], "three_consecutive")
 
     def test_startup_retry_limit(self):
         config = dict(self.config, broker="localhost", mqtt_port=1883)
