@@ -1,10 +1,25 @@
 import json
 import math
-from pathlib import Path
+from functools import lru_cache
+
+from . import ROOT
 
 
-# 기존 v6 모델 파라미터 로드
-PARAMS = json.loads((Path(__file__).resolve().parent / "params_v6.json").read_text(encoding="utf-8"))
+@lru_cache(maxsize=1)
+def load_params() -> dict:
+    """시작 시 v6 설정을 검증하고 독립 호출에서도 같은 파라미터를 사용한다."""
+    params = json.loads((ROOT / "params_v6.json").read_text(encoding="utf-8"))
+    fusion = params["fusion"]
+    levels = params["two_level"]
+    values = [fusion[k] for k in ("w_cnn", "w_lm", "bias", "logit_clip")]
+    values.extend((levels["low"], levels["high"]))
+    if not all(type(v) in (int, float) and math.isfinite(v) for v in values):
+        raise ValueError("params_v6.json: 유효하지 않은 계수")
+    if not (
+        0 < fusion["logit_clip"] < 0.5 and 0 <= levels["low"] <= levels["high"] <= 1
+    ):
+        raise ValueError("params_v6.json: 임계값 범위 오류")
+    return params
 
 
 def _logit(value, epsilon):
@@ -15,17 +30,21 @@ def _logit(value, epsilon):
 
 def calculate_score(cnn_score, landmark_score):
     # cnn 및 landmark 통합
-    fusion = PARAMS["fusion"]
+    fusion = load_params()["fusion"]
     clip = fusion["logit_clip"]
 
-    value = ( fusion["w_cnn"] * _logit(cnn_score, clip) + fusion["w_lm"] * _logit(landmark_score, clip) + fusion["bias"] )
+    value = (
+        fusion["w_cnn"] * _logit(cnn_score, clip)
+        + fusion["w_lm"] * _logit(landmark_score, clip)
+        + fusion["bias"]
+    )
 
     return 1.0 / (1.0 + math.exp(-value))
 
 
 def classify_score(fused):
     # 융합 점수를 통한 최종 판정
-    levels = PARAMS["two_level"]
+    levels = load_params()["two_level"]
 
     if fused >= levels["high"]:
         return "suspect"
@@ -36,7 +55,7 @@ def classify_score(fused):
     return "normal"
 
 
-def judge(cnn_score, landmark_score):
+def judge(cnn_score: float, landmark_score: float) -> dict:
     """
     최종 점수 산출 및 단일 판정 결과 반환.
 
@@ -59,6 +78,7 @@ def judge(cnn_score, landmark_score):
 
     # 4. 판정 결과 반환
     return {
+        "state": "normal" if level == "normal" else "risk",
         "fused_score": fused,
         "score": int(round(fused * 100)),
         "level": level,
