@@ -37,7 +37,7 @@ class InferenceWorker:
 
     def submit(self, camera: str, event: dict) -> None:
         with self.ready:
-            if not self.closed and self.state.is_current(camera, event):
+            if not self.closed and self.state.prepare(camera, event):
                 self.pending[camera] = event
                 self.ready.notify()
 
@@ -64,10 +64,12 @@ class InferenceWorker:
                             logging.exception("실패 상태 기록 오류: %s", camera)
 
     def _failed(self, camera, event, error):
+        self.state.interrupt(camera)
         status = initial_status("fail", f"AI-G 추론 실패: {str(error)[:120]}")
         status.update(
             {
                 "event_id": event["event_id"],
+                "seq": event.get("seq"),
                 "presence_id": event["presence_id"],
                 "face_detected": True,
             }
@@ -100,20 +102,20 @@ class InferenceWorker:
                 return
             diagram_dir.mkdir(parents=True, exist_ok=True)
             (diagram_dir / image_name).write_bytes(image_bytes)
+            decision = self.state.apply_judgment(pi_name, result)
             status = {
-                "state": result["state"],
+                **decision,
                 "face_detected": True,
                 "presence_id": event["presence_id"],
+                "seq": event.get("seq"),
                 "score": result["score"],
                 "cnn_score": round(cnn_score, 4),
                 "landmark_score": round(landmark, 4),
-                "level": result["level"],
                 "latency_sec": round(time.monotonic() - started, 2),
                 "image_url": f"/captures/diagrams/{image_name}",
                 "alert_status": "발송 대상(미연동)"
-                if result["level"] == "suspect"
+                if decision["level"] == "suspect"
                 else "미발송",
-                "message": result["message"],
                 "event_id": event_id,
                 "devices": {
                     "d3g": "연결",
@@ -125,5 +127,10 @@ class InferenceWorker:
             }
             self.store.write(pi_name, status, log_event=True)
         logging.info(
-            "판정 %s %s: %s %s", pi_name, event_id, result["level"], result["score"]
+            "판정 %s %s: %s → %s (%s)",
+            pi_name,
+            event_id,
+            result["level"],
+            decision["level"],
+            result["score"],
         )

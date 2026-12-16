@@ -5,6 +5,13 @@ from functools import lru_cache
 from . import ROOT
 
 
+LEVEL_MESSAGES = {
+    "normal": "AI 출력은 의료 진단을 대체하지 않습니다.",
+    "check": "비대칭 약간 의심 · 다시 촬영해 주세요 (의료 진단 아님)",
+    "suspect": "얼굴 비대칭 의심 · 확인 필요 (의료 진단 아님)",
+}
+
+
 @lru_cache(maxsize=1)
 def load_params() -> dict:
     """시작 시 v6 설정을 검증하고 독립 호출에서도 같은 파라미터를 사용한다."""
@@ -69,20 +76,13 @@ def judge(cnn_score: float, landmark_score: float) -> dict:
     # 2. 단일 판정
     level = classify_score(fused)
 
-    # 3. 기존 판정 메시지 유지
-    message = {
-        "normal": "AI 출력은 의료 진단을 대체하지 않습니다.",
-        "check": "비대칭 약간 의심 · 다시 촬영해 주세요 (의료 진단 아님)",
-        "suspect": "얼굴 비대칭 의심 · 확인 필요 (의료 진단 아님)",
-    }[level]
-
-    # 4. 판정 결과 반환
+    # 3. 판정 결과 반환
     return {
         "state": "normal" if level == "normal" else "risk",
         "fused_score": fused,
         "score": int(round(fused * 100)),
         "level": level,
-        "message": message,
+        "message": LEVEL_MESSAGES[level],
         "cnn_score": float(cnn_score),
         "landmark_score": float(landmark_score),
     }
