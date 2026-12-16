@@ -283,7 +283,10 @@ def handle_event(event):
     diagram_dir.mkdir(parents=True, exist_ok=True)
     (diagram_dir / image_name).write_bytes(image_bytes)
     status = {
-        "state": result["state"], "face_detected": True, "score": result["score"],
+        status = {
+        "state": "normal" if result["level"] == "normal" else "risk",
+        "face_detected": True,
+        "score": result["score"],
         "cnn_score": round(cnn_score, 4), "landmark_score": round(float(landmark), 4),
         "level": result["level"], "blink_count": None, "dwell_sec": None,
         "latency_sec": round(time.time() - started, 2), "image_url": f"/captures/diagrams/{image_name}",
