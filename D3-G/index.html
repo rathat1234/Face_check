@@ -130,6 +130,13 @@
         background: #e8f0f8;
         font-size: 12px;
       }
+      .tag.pending {
+        padding: 8px 14px;
+        font-size: 18px;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        word-break: keep-all;
+      }
       .green {
         color: #18845f;
       }
@@ -537,10 +544,13 @@
         last = "",
         history = [],
         historyB = [],
+        lastScoreId = null,
+        lastScoreIdB = null,
         events = [],
         recordedEvents = null,
         samples = 0,
         busy = false,
+        eventsBusy = false,
         epoch = 0;
       const fmt = (s) =>
         String(Math.floor(s / 60)).padStart(2, "0") +
@@ -572,6 +582,9 @@
         check: "확인 권장",
         suspect: "마비 의심",
       };
+      const pendingNames = { normal: "정상", check: "재확인", suspect: "마비 의심" };
+      // 현재 상태 API에는 params_v6.json의 state_transition.required_count가 포함되지 않는다.
+      const requiredCount = 3;
       const analysisScore = (d) =>
         ["normal", "risk"].includes(d.state) &&
         d.score != null &&
@@ -634,14 +647,22 @@
         $("state" + suffix).className =
           "status " +
           (state === "normal" ? "green" : state === "risk" ? "red" : "amber");
-        text(
-          "stateTag" + suffix,
+        let tag =
           state === "risk"
             ? d.level === "check" ? "재확인 권장" : "확인 필요"
             : state === "normal"
               ? "관측 중"
-              : "분석 대기",
-        );
+              : "분석 대기";
+        const pending =
+          d.reason === "pending" &&
+          Object.hasOwn(pendingNames, d.candidate_level) &&
+          Number.isInteger(d.consecutive_count) &&
+          d.consecutive_count > 0 && d.consecutive_count < requiredCount;
+        $("stateTag" + suffix).classList.toggle("pending", pending);
+        if (pending) {
+          tag = `${pendingNames[d.candidate_level]} 전환 확인 중 (${d.consecutive_count}/${requiredCount})`;
+        }
+        text("stateTag" + suffix, tag);
         text("score" + suffix, score === null ? "—" : score.toFixed(0));
         $("bar" + suffix).style.width = `${score ?? 0}%`;
         const modelDetails = score === null ? [] : [
@@ -654,10 +675,14 @@
           "latency" + suffix,
           d.latency_sec == null ? "—" : Number(d.latency_sec).toFixed(1) + " s",
         );
-        text(
-          "stateDesc" + suffix,
-          d.message || "AI 출력은 의료 진단을 대체하지 않습니다.",
-        );
+        let description = d.message || "AI 출력은 의료 진단을 대체하지 않습니다.";
+        if (
+          state === "risk" && d.reason === "hold" &&
+          Object.hasOwn(levelNames, d.raw_level) && d.raw_level !== d.level
+        ) {
+          description += " 점수가 해제 기준 아래로 내려가지 않아 현재 판정을 유지합니다.";
+        }
+        text("stateDesc" + suffix, description);
         text("alert" + suffix, demo ? "시연 전용 · 미발송" : d.alert_status || "미확인");
         const photo = demo || !["normal", "risk"].includes(state) ? "" : imagePath(d.image_url);
         const analysisPhoto = $("analysisPhoto" + suffix);
@@ -719,7 +744,9 @@
               ? `실시간 영상 · ${landmarks ? "랜드마크" : "원본"}`
               : photo ? "최근 추론 이미지" : "수신 이미지 없음",
         );
-        if (score !== null) {
+        // 같은 판정을 여러 번 조회해도 추이에는 한 번만 반영한다.
+        if (score !== null && (!d.event_id || d.event_id !== lastScoreId)) {
+          lastScoreId = d.event_id;
           history.push(score);
           history = history.slice(-10);
         }
@@ -727,7 +754,8 @@
           "points",
           history.map((v, i) => `${(i * 300) / 9},${100 - v}`).join(" "),
         );
-        if (scoreB !== null) {
+        if (scoreB !== null && (!b.event_id || b.event_id !== lastScoreIdB)) {
+          lastScoreIdB = b.event_id;
           historyB.push(scoreB);
           historyB = historyB.slice(-10);
         }
@@ -745,8 +773,8 @@
           });
           events = events.slice(0, 100);
           last = eventKey;
+          if (!recordedEvents) renderEvents();
         }
-        renderEvents();
         samples++;
         text(
           "summary",
@@ -786,7 +814,10 @@
           )
           .join("");
       }
-      async function loadEvents(epochAtRequest) {
+      async function loadEvents() {
+        if (demo || eventsBusy) return;
+        eventsBusy = true;
+        const epochAtRequest = epoch;
         try {
           const response = await fetch("/api/events", {
             cache: "no-store",
@@ -805,6 +836,8 @@
           renderEvents();
         } catch {
           // The status display also works on servers without the event API.
+        } finally {
+          eventsBusy = false;
         }
       }
       function simulate() {
@@ -839,7 +872,6 @@
         if (busy) return;
         busy = true;
         const e = epoch;
-        const eventRequest = loadEvents(e);
         try {
           const r = await fetch("/api/status", {
             cache: "no-store",
@@ -855,7 +887,6 @@
               message: "D3-G API에 접근할 수 없습니다.",
             });
         } finally {
-          await eventRequest;
           busy = false;
         }
       }
@@ -880,6 +911,7 @@
         epoch++;
         history = [];
         historyB = [];
+        lastScoreId = lastScoreIdB = null;
         events = [];
         recordedEvents = null;
         last = "";
@@ -891,6 +923,7 @@
         text("mode", demo ? "DEMO · 가상 데이터" : "LIVE · API 데이터");
         text("live", demo ? "실제 데이터 연결" : "시연 모드");
         tick();
+        loadEvents();
       };
       $("export").onclick = () => {
         const csv =
@@ -911,7 +944,13 @@
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       };
       tick();
-      setInterval(tick, 500);
+      loadEvents();
+      // 이벤트 목록 응답이 늦어도 실시간 판정은 독립적으로 갱신한다.
+      setInterval(() => { if (!demo) tick(); }, 250);
+      setInterval(() => {
+        if (demo) tick();
+        else loadEvents();
+      }, 500);
     </script>
   </body>
 </html>
