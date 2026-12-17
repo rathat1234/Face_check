@@ -313,6 +313,7 @@
             <option value="fail">판정 불가</option>
           </select>
           <button id="live">시연 모드</button>
+          <button id="cameraView" aria-pressed="false" title="두 카메라의 원본/랜드마크 영상 전환">영상: 원본</button>
         </div>
       </div>
       <div class="grid">
@@ -530,6 +531,7 @@
     <script>
       const $ = (id) => document.getElementById(id);
       let demo = false,
+        cameraView = "frame",
         elapsed = 0,
         blink = 0,
         last = "",
@@ -589,9 +591,10 @@
       function renderCameraB(streaming) {
         const img = $("frameB");
         const placeholder = $("frameBPlaceholder");
+        const source = `/api/camera-b.mjpg?view=${cameraView}`;
         text("cameraBState", streaming ? "영상 수신 중" : "수신 대기");
         text("camB", streaming ? "연결" : "수신 대기");
-        text("frameBNote", streaming ? "실시간 영상" : "갱신 대기");
+        text("frameBNote", streaming ? `실시간 영상 · ${cameraView === "frame" ? "원본" : "랜드마크"}` : "갱신 대기");
 
         if (!streaming) {
           img.onerror = null;
@@ -599,7 +602,7 @@
           img.hidden = true;
           placeholder.hidden = false;
           text("frameBPlaceholder", "카메라 입력 대기 중");
-        } else if (!img.hasAttribute("src")) {
+        } else if (img.getAttribute("src") !== source) {
           img.onerror = () => {
             img.hidden = true;
             img.removeAttribute("src");
@@ -611,7 +614,7 @@
           };
           img.hidden = false;
           placeholder.hidden = true;
-          img.src = "/api/camera-b.mjpg";
+          img.src = source;
         }
       }
       function renderCameraMetrics(camera, metrics = {}) {
@@ -671,8 +674,9 @@
         renderCameraMetrics("a", d.camera_metrics?.a ?? (state === "offline" ? {} : d));
         renderCameraMetrics("b", d.camera_metrics?.b);
         text("updated", d.timestamp || new Date().toLocaleTimeString("ko-KR"));
-        const streaming = !demo && d.camera_stream_available === true;
-        renderCameraB(!demo && d.camera_b_stream_available === true);
+        const landmarks = cameraView === "frame_landmarks";
+        const streaming = !demo && (landmarks ? d.camera_landmarks_stream_available : d.camera_stream_available) === true;
+        renderCameraB(!demo && (landmarks ? d.camera_b_landmarks_stream_available : d.camera_b_stream_available) === true);
         text(
           "cameraState",
           demo
@@ -687,7 +691,7 @@
           demo && state !== "idle" && state !== "fail" ? "block" : "none";
         $("face").style.opacity = state === "risk" ? ".65" : "1";
         const img = $("frame");
-        const source = streaming ? "/api/camera.mjpg" : photo;
+        const source = streaming ? `/api/camera.mjpg?view=${cameraView}` : photo;
         if (source && img.dataset.url !== source) {
           img.dataset.url = source;
           img.alt = streaming ? "카메라 A 실시간 영상" : "최근 추론 결과";
@@ -712,7 +716,7 @@
           demo
             ? "설명용 얼굴 도식 · 실제 영상 아님"
             : streaming
-              ? "실시간 영상"
+              ? `실시간 영상 · ${landmarks ? "랜드마크" : "원본"}`
               : photo ? "최근 추론 이미지" : "수신 이미지 없음",
         );
         if (score !== null) {
@@ -858,6 +862,19 @@
       $("scenario").onchange = () => {
         if (demo) simulate();
       };
+      $("cameraView").onclick = () => {
+        cameraView = cameraView === "frame" ? "frame_landmarks" : "frame";
+        text("cameraView", cameraView === "frame" ? "영상: 원본" : "영상: 랜드마크");
+        $("cameraView").setAttribute("aria-pressed", String(cameraView === "frame_landmarks"));
+        for (const id of ["frame", "frameB"]) {
+          const img = $(id);
+          img.onload = img.onerror = null;
+          img.removeAttribute("src");
+          delete img.dataset.url;
+          img.hidden = true;
+        }
+        tick();
+      };
       $("live").onclick = () => {
         demo = !demo;
         epoch++;
@@ -870,6 +887,7 @@
         elapsed = 0;
         blink = 0;
         $("scenario").disabled = !demo;
+        $("cameraView").disabled = demo;
         text("mode", demo ? "DEMO · 가상 데이터" : "LIVE · API 데이터");
         text("live", demo ? "실제 데이터 연결" : "시연 모드");
         tick();

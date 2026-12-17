@@ -18,6 +18,9 @@ from test_core import JPEG, PNG
 
 import main
 from modules.dashboard import Dashboard
+from modules.logger import StatusStore
+from modules.mqtt_client import Receiver
+from modules.state_manager import StateManager
 
 HOST = "127.0.0.1"
 
@@ -66,6 +69,37 @@ class Integration(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
 
+    def test_camera_views(self):
+        config = dict(team="test", pi_name="a", pi_b_name="b",
+                      heartbeat_timeout_sec=2, max_image_bytes=2048)
+        state = StateManager(config, StatusStore(self.root, "a", 2))
+        receiver = Receiver(config, state, Mock())
+        for camera in "ab":
+            receiver.receive(f"test/{camera}/frame", JPEG + camera.encode() + b"\xff\xd9")
+            receiver.receive(f"test/{camera}/frame_landmarks",
+                             JPEG + camera.encode() + b"landmarks\xff\xd9")
+        with Dashboard((HOST, 0), state) as server, ThreadPoolExecutor(1) as pool:
+            stop = threading.Event()
+            future = pool.submit(server.serve, stop)
+            try:
+                port = server.server_port
+                for camera in "ab":
+                    self.check_stream(port, camera)
+                    self.check_stream(port, camera, "frame_landmarks")
+                    self.check_stream(port, camera)
+                self.assertEqual(request(port, "/api/camera.mjpg?view=invalid")[0], 400)
+                with state.lock:
+                    state.frames.pop(("a", "frame_landmarks"))
+                status = json.loads(request(port, "/api/status")[1])
+                self.assertTrue(status["camera_stream_available"])
+                self.assertFalse(status["camera_landmarks_stream_available"])
+                self.assertTrue(status["camera_b_landmarks_stream_available"])
+                self.assertEqual(len(list(self.root.glob("captures/frames/*.jpg"))), 1)
+            finally:
+                stop.set()
+                state.close()
+                future.result(timeout=3)
+
     def handshake(self, conn, stream):
         kind, body = read_packet(stream)
         self.assertEqual(kind, 0x10)
@@ -74,7 +108,7 @@ class Integration(unittest.TestCase):
         self.assertIn(b'{"online":false,"device_id":"hub"}', body)
         conn.sendall(b"\x20\x02\x00\x00")
         topics = []
-        for _ in range(10):
+        for _ in range(12):
             kind, body = read_packet(stream)
             self.assertEqual(kind, 0x82)
             self.assertEqual(body[-1], 1)
@@ -85,7 +119,7 @@ class Integration(unittest.TestCase):
             [
                 f"test/{c}/{k}"
                 for c in "ab"
-                for k in ("frame", "status", "event", "result", "diagram")
+                for k in ("frame", "frame_landmarks", "status", "event", "result", "diagram")
             ],
         )
 
@@ -102,6 +136,9 @@ class Integration(unittest.TestCase):
                     prefix = f"test/{camera}/"
                     publish(
                         conn, prefix + "frame", JPEG + camera.encode() + b"\xff\xd9"
+                    )
+                    publish(
+                        conn, prefix + "frame_landmarks", JPEG + camera.encode() + b"landmarks\xff\xd9"
                     )
                     publish(
                         conn,
@@ -135,10 +172,15 @@ class Integration(unittest.TestCase):
                 status = json.loads(request(port, "/api/status")[1])
                 self.assertTrue(status["camera_stream_available"])
                 self.assertTrue(status["camera_b_stream_available"])
+                self.assertTrue(status["camera_landmarks_stream_available"])
+                self.assertTrue(status["camera_b_landmarks_stream_available"])
                 for camera, row in [("a", status), ("b", status["camera_b_analysis"])]:
                     self.assertEqual(row["level"], "suspect")
                     self.assertEqual(request(port, row["image_url"]), (200, PNG))
                     self.check_stream(port, camera)
+                    self.check_stream(port, camera, "frame_landmarks")
+                    self.check_stream(port, camera)
+                self.assertEqual(request(port, "/api/camera.mjpg?view=invalid")[0], 400)
                 self.assertEqual(len(list(self.root.glob("captures/frames/*.jpg"))), 1)
                 self.assertEqual(
                     request(port, "/"), (200, Path("index.html").read_bytes())
@@ -153,11 +195,12 @@ class Integration(unittest.TestCase):
                 conn.sendall(b"\x40\x02" + body[17:19])
                 self.assertEqual(read_packet(stream), (0xE0, b""))
 
-    def check_stream(self, port, camera):
+    def check_stream(self, port, camera, kind="frame"):
         conn = HTTPConnection(HOST, port, timeout=3)
         try:
             conn.request(
                 "GET", "/api/camera" + ("-b" if camera == "b" else "") + ".mjpg"
+                + ("?view=frame_landmarks" if kind == "frame_landmarks" else "")
             )
             with conn.getresponse() as response:
                 self.assertIn("boundary=frame", response.getheader("Content-Type"))
@@ -166,7 +209,8 @@ class Integration(unittest.TestCase):
                 size = int(response.readline().split(b":")[1])
                 self.assertEqual(response.readline(), b"\r\n")
                 self.assertEqual(
-                    response.read(size), JPEG + camera.encode() + b"\xff\xd9"
+                    response.read(size), JPEG + camera.encode()
+                    + (b"landmarks" if kind == "frame_landmarks" else b"") + b"\xff\xd9"
                 )
         finally:
             conn.close()

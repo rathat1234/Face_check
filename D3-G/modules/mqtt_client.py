@@ -8,7 +8,7 @@ from collections import OrderedDict
 
 from .state_manager import StateManager
 
-KINDS = ("frame", "status", "event", "result", "diagram")
+KINDS = ("frame", "frame_landmarks", "status", "event", "result", "diagram")
 PNG_HEADER = b"\x89PNG\r\n\x1a\n"
 
 
@@ -37,9 +37,9 @@ class Receiver:
             return
         camera, kind = self.routes[topic]
         try:
-            if kind == "frame":
+            if kind in ("frame", "frame_landmarks"):
                 if payload.startswith(b"\xff\xd8") and payload.endswith(b"\xff\xd9"):
-                    self.state.receive_frame(camera, payload)
+                    self.state.receive_frame(camera, payload, kind)
                 return
             with self.lock:
                 if kind == "diagram":
@@ -131,7 +131,7 @@ class Receiver:
 
 
 def connect(config: dict, receiver: Receiver, stop: threading.Event):
-    """Paho 1.x/2.x 모두 연결 성공 시마다 기존 5개 토픽을 재구독한다."""
+    """Paho 1.x/2.x 모두 연결 성공 시마다 카메라 토픽을 재구독한다."""
     import paho.mqtt.client as mqtt
 
     team = config["team"]

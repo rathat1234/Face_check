@@ -316,14 +316,21 @@ class StateManager:
             status["camera_b_stream_available"] = (
                 self.recent_frame(self.camera_b) is not None
             )
+            status["camera_landmarks_stream_available"] = (
+                self.recent_frame(self.camera_a, "frame_landmarks") is not None
+            )
+            status["camera_b_landmarks_stream_available"] = (
+                self.recent_frame(self.camera_b, "frame_landmarks") is not None
+            )
             return status
 
-    def receive_frame(self, camera: str, payload: bytes) -> None:
+    def receive_frame(self, camera: str, payload: bytes, kind="frame") -> None:
         now = time.monotonic()
+        key = camera if kind == "frame" else (camera, kind)
         with self.frame_ready:
-            self.frames[camera] = (now, payload)
+            self.frames[key] = (now, payload)
             self.frame_ready.notify_all()
-            if camera != self.camera_a or now - self.last_frame_save < 5.0:
+            if kind != "frame" or camera != self.camera_a or now - self.last_frame_save < 5.0:
                 return
             self.last_frame_save = now
         directory = self.store.captures / "frames"
@@ -333,15 +340,16 @@ class StateManager:
         except OSError:
             logging.exception("카메라 프레임 저장 실패")
 
-    def recent_frame(self, camera: str):
-        frame = self.frames.get(camera)
+    def recent_frame(self, camera: str, kind="frame"):
+        key = camera if kind == "frame" else (camera, kind)
+        frame = self.frames.get(key)
         if frame is not None and time.monotonic() - frame[0] < self.timeout:
             return frame
         return None
 
-    def wait_frame(self, camera, previous):
+    def wait_frame(self, camera, previous, kind="frame"):
         def available():
-            frame = self.recent_frame(camera)
+            frame = self.recent_frame(camera, kind)
             return self.closed or (frame is not None and frame is not previous)
 
         with self.frame_ready:
@@ -349,7 +357,7 @@ class StateManager:
                 self.frame_ready.wait_for(available, timeout=self.timeout)
                 and not self.closed
             ):
-                return self.frames[camera]
+                return self.recent_frame(camera, kind)
         return None
 
     def close(self):
