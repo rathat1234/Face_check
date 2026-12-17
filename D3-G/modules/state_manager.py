@@ -7,13 +7,10 @@ import time
 from dataclasses import dataclass, field
 from typing import Optional, Set
 
-from .judge_link import LEVEL_MESSAGES
+from .judge_link import LEVEL_MESSAGES, load_params
 from .logger import StatusStore, initial_status, now_iso
 
 
-CHECK_EXIT = 0.43
-SUSPECT_EXIT = 0.68
-REQUIRED_COUNT = 3
 # 대시보드는 check와 suspect 모두 state=risk로 받고 level로 구분한다.
 DASHBOARD_STATE = {
     None: "active",
@@ -28,6 +25,7 @@ class _Session:
     """한 장치의 한 재실 구간. level은 확정 전까지 None이다."""
 
     presence_id: Optional[str]
+    rules: dict
     level: Optional[str] = None
     candidate: Optional[str] = None
     count: int = 0
@@ -42,10 +40,10 @@ class _Session:
         # 진입은 v6 단일 판정, 해제는 README 5.3의 반올림 전 점수 기준.
         if raw_level == "suspect":
             return "suspect"
-        if self.level == "suspect" and fused_score >= SUSPECT_EXIT:
+        if self.level == "suspect" and fused_score >= self.rules["suspect_exit"]:
             return "suspect"
         if self.level in ("check", "suspect"):
-            return "check" if fused_score >= CHECK_EXIT else "normal"
+            return "check" if fused_score >= self.rules["check_exit"] else "normal"
         return raw_level
 
     def update(self, raw_level, fused_score):
@@ -64,10 +62,14 @@ class _Session:
             self.count += 1
             count = self.count
             immediate = target == "suspect" or (previous is None and target == "normal")
-            if immediate or count >= REQUIRED_COUNT:
+            if immediate or count >= self.rules["required_count"]:
                 self.level = target
                 self.clear_count()
-                reason = "immediate" if immediate else "three_consecutive"
+                if immediate:
+                    reason = "immediate"
+                else:
+                    # 기존 3회 전환 로그의 사유 코드를 유지한다.
+                    reason = "three_consecutive" if count == 3 else "consecutive"
             else:
                 reason = "pending"
 
@@ -93,6 +95,7 @@ class StateManager:
         self.camera_a = config["pi_name"]
         self.camera_b = config["pi_b_name"]
         self.timeout = config["heartbeat_timeout_sec"]
+        self._transition_rules = load_params()["state_transition"]
         self.connected = {}
         self.observations = {}
         self._sessions = {}
@@ -253,7 +256,9 @@ class StateManager:
         presence = event["presence_id"] or observation.get("presence_id")
         session = self._sessions.get(pi_name)
         if session is None or session.presence_id != presence:
-            session = self._sessions[pi_name] = _Session(presence)
+            session = self._sessions[pi_name] = _Session(
+                presence, self._transition_rules
+            )
         # MQTT 재전송 캐시에서 밀려난 UUID도 같은 재실 중에는 다시 세지 않는다.
         uid = event["event_id"]
         if uid in session.seen:

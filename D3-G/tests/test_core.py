@@ -392,6 +392,12 @@ class Regression(unittest.TestCase):
                 side_effect=[
                     ok,
                     ok,
+                    ok,
+                    Mock(
+                        returncode=0,
+                        stdout="class: 2 score: 50\nD3G_CLEANUP_FAILED",
+                        stderr="",
+                    ),
                     bad,
                     ok,
                     bad,
@@ -403,12 +409,111 @@ class Regression(unittest.TestCase):
         ):
             self.assertEqual(link.infer(PNG, "b-123")[0], 1)
             self.assertIn("twoface_b-123.png", run.call_args_list[0].args[0][-1])
-            self.assertIn("twoface_b-123.log", run.call_args_list[1].args[0][-1])
+            ssh = run.call_args_list[1]
+            self.assertTrue(ssh.kwargs["stop_on_score"])
+            self.assertIn("-tt", ssh.args[0])
+            command = ssh.args[0][-1]
+            self.assertNotIn("sleep", command)
+            self.assertIn("tcnnapp -i file", command)
+            self.assertIn(
+                "rm -f /tmp/twoface_b-123.png /tmp/twoface_b-123_out.png", command
+            )
+            cleanup.assert_not_called()
+            self.assertEqual(link.infer(PNG, "a-456")[0], 1)
+            cleanup.assert_called_once()
             for _ in range(3):
                 with self.assertRaises(RuntimeError):
                     link.infer(PNG, "a-123")
-            self.assertEqual(cleanup.call_count, 4)
+            self.assertEqual(cleanup.call_count, 3)
             self.assertFalse(list(self.root.glob("*.png")))
+
+    def test_linux_ssh_sharing_for_all_commands(self):
+        with patch("modules.aig_link.sys.platform", "linux"):
+            link = AIGLink("dummy", "model", self.root)
+        ok = Mock(returncode=0, stdout="class: 2 score: 50", stderr="")
+        with (
+            patch.object(link, "_run", return_value=ok) as run,
+            patch("modules.aig_link.subprocess.run", return_value=ok) as cleanup,
+        ):
+            link.check()
+            link.infer(PNG, "first")
+            link.infer(PNG, "second")
+            cleanup.assert_not_called()
+            run.return_value = Mock(returncode=1)
+            with self.assertRaisesRegex(RuntimeError, "이미지 전송 실패"):
+                link.infer(PNG, "failed")
+            cleanup.assert_called_once()
+
+        commands = [
+            call.args[0] for call in run.call_args_list + cleanup.call_args_list
+        ]
+        self.assertEqual(
+            [cmd[0] for cmd in commands],
+            ["ssh", "scp", "ssh", "scp", "ssh", "scp", "ssh"],
+        )
+        for cmd in commands:
+            options = [cmd[i + 1] for i, arg in enumerate(cmd) if arg == "-o"]
+            self.assertIn("ControlMaster=auto", options)
+            self.assertIn("ControlPath=~/.ssh/aig-%C", options)
+            self.assertIn("ControlPersist=10m", options)
+
+    def test_native_windows_ssh_uses_existing_options(self):
+        with patch("modules.aig_link.sys.platform", "win32"):
+            link = AIGLink("dummy", "model", self.root)
+        self.assertIn("BatchMode=yes", link.ssh_options)
+        self.assertFalse(any(opt.startswith("Control") for opt in link.ssh_options))
+
+    def test_stream_exits_on_score_and_reads_remaining_classes(self):
+        link = AIGLink("dummy", "model", self.root, timeout=2)
+        # 실제 양방향 파이프를 사용한다. x를 받아야만 두 번째 점수가 출력된다.
+        fake_app = """
+import sys
+print("loading")
+print("class: 0 score: 100")
+print("class: 1 score: ", end="", flush=True)
+print("20.0%", flush=True)
+assert sys.stdin.readline().strip() == "x"
+print("class: 2 score: 80", flush=True)
+"""
+        result = link._run([sys.executable, "-c", fake_app], stop_on_score=True)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(link.cnn_from_log(result.stdout), (0.8, {0: 0.2, 1: 0.8}))
+
+    def test_stream_waits_for_valid_result_and_exits_once(self):
+        link = AIGLink("dummy", "model", self.root)
+        process = Mock()
+
+        def lines():
+            yield "loading\n"
+            yield "class: 0 score: 97\n"
+            yield "class: 2 score: unavailable\n"
+            process.stdin.write.assert_not_called()
+            yield "class: 2 score: 10\n"
+            process.stdin.write.assert_called_once_with("x\n")
+            process.stdin.flush.assert_called_once()
+            yield "class: 1 score: 15\n"
+
+        process.stdout = lines()
+        stdout, _ = link._read_inference(process)
+        process.stdin.write.assert_called_once()
+        self.assertEqual(link.cnn_from_log(stdout), (0.0, {0: 0.15, 1: 0.1}))
+
+    def test_stream_timeout_and_stop_without_score(self):
+        link = AIGLink("dummy", "model", self.root, timeout=0.3)
+        cmd = [
+            sys.executable,
+            "-c",
+            "import sys; print('ready', flush=True); sys.stdin.readline()",
+        ]
+        with self.assertRaises(TimeoutError):
+            link._run(cmd, stop_on_score=True)
+        link.timeout = 10
+        with ThreadPoolExecutor(1) as pool:
+            running = pool.submit(link._run, cmd, stop_on_score=True)
+            time.sleep(0.15)
+            link.close()
+            with self.assertRaises(InterruptedError):
+                running.result(timeout=2)
 
     def test_process_timeout_and_stop(self):
         link = AIGLink("dummy", "model", self.root, timeout=0.1)

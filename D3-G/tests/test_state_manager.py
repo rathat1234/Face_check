@@ -1,9 +1,11 @@
 """v6 단일 판정에 이은 장치별 전환 및 재실 경계 검사."""
 
+import json
 import math
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from modules.judge_link import classify_score, load_params
 from modules.logger import StatusStore
@@ -14,8 +16,9 @@ class TransitionTests(unittest.TestCase):
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        config = dict(pi_name="a", pi_b_name="b", heartbeat_timeout_sec=9)
-        self.manager = StateManager(config, StatusStore(Path(folder.name), "a", 9))
+        self.root = Path(folder.name)
+        self.config = dict(pi_name="a", pi_b_name="b", heartbeat_timeout_sec=9)
+        self.manager = StateManager(self.config, StatusStore(self.root, "a", 9))
         self.seq = 0
 
     def score(self, value, camera="a", presence="p"):
@@ -40,6 +43,55 @@ class TransitionTests(unittest.TestCase):
             self.levels(0.1, 0.55, 0.55, 0.2, 0.55, 0.55, 0.55),
             ["normal"] * 6 + ["check"],
         )
+
+    def test_custom_transition_settings_from_json(self):
+        params = dict(
+            load_params(),
+            state_transition={
+                "check_exit": 0.35,
+                "suspect_exit": 0.6,
+                "required_count": 2,
+            },
+        )
+        (self.root / "params_v6.json").write_text(json.dumps(params), encoding="utf-8")
+        self.addCleanup(load_params.cache_clear)
+        with patch("modules.judge_link.ROOT", self.root):
+            load_params.cache_clear()
+            self.manager = StateManager(self.config, self.manager.store)
+            self.assertEqual(self.levels(0.1, 0.55), ["normal", "normal"])
+            result = self.score(0.55)
+            self.assertEqual(
+                (result["level"], result["reason"]), ("check", "consecutive")
+            )
+            self.assertEqual(
+                self.levels(0.4, 0.4, 0.34, 0.34), ["check"] * 3 + ["normal"]
+            )
+            self.assertEqual(
+                self.levels(0.9, 0.6, 0.59, 0.59), ["suspect"] * 3 + ["check"]
+            )
+
+    def test_invalid_transition_settings_are_rejected(self):
+        params = load_params()
+        self.addCleanup(load_params.cache_clear)
+        with patch("modules.judge_link.ROOT", self.root):
+            for field, value in (
+                ("check_exit", 0.5),
+                ("check_exit", None),
+                ("suspect_exit", 0.4),
+                ("suspect_exit", 0.8),
+                ("required_count", 0),
+                ("required_count", 1.5),
+                ("required_count", True),
+            ):
+                with self.subTest(field=field, value=value):
+                    rules = {**params["state_transition"], field: value}
+                    (self.root / "params_v6.json").write_text(
+                        json.dumps(dict(params, state_transition=rules)),
+                        encoding="utf-8",
+                    )
+                    load_params.cache_clear()
+                    with self.assertRaisesRegex(ValueError, field):
+                        load_params()
 
     def test_suspect_immediate_and_no_repeat(self):
         self.assertEqual(self.levels(0.55, 0.8), [None, "suspect"])

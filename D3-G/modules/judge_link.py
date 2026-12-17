@@ -26,6 +26,21 @@ def load_params() -> dict:
         0 < fusion["logit_clip"] < 0.5 and 0 <= levels["low"] <= levels["high"] <= 1
     ):
         raise ValueError("params_v6.json: 임계값 범위 오류")
+    transition = params.get("state_transition")
+    if not isinstance(transition, dict):
+        raise ValueError("params_v6.json: state_transition 설정이 필요합니다")
+    check_exit = transition.get("check_exit")
+    suspect_exit = transition.get("suspect_exit")
+    if not (
+        type(check_exit) in (int, float)
+        and type(suspect_exit) in (int, float)
+        and 0 < check_exit <= levels["low"]
+        and check_exit < suspect_exit <= levels["high"]
+    ):
+        raise ValueError("params_v6.json: check_exit 또는 suspect_exit 범위 오류")
+    count = transition.get("required_count")
+    if type(count) is not int or count < 1:
+        raise ValueError("params_v6.json: required_count는 양의 정수여야 합니다")
     return params
 
 
