@@ -492,7 +492,7 @@
             ><small id="summaryB">관측 요약 대기</small>
           </div>
         </section>
-        <section class="panel">
+        <section class="panel" style="grid-column: 1 / -1;">
           <h2>시스템 연결 상태</h2>
           <div class="device">
             D3-G · 서비스 <span id="d3" class="muted">가상</span>
@@ -509,27 +509,6 @@
           <div class="device">
             문자 알림 서비스 <span id="sms" class="muted">연동</span>
           </div>
-        </section>
-        <section class="panel" aria-labelledby="status-logs-title">
-          <h2 id="status-logs-title">최근 상태 변경 로그</h2>
-          <small>최근 5개 상태 변경 · 로그 수신 대기 중</small>
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">저장 시각</th>
-                <th scope="col">변경 상태</th>
-                <th scope="col">로그 파일</th>
-              </tr>
-            </thead>
-            <!-- 추후 status_log.jsonl을 읽어 최신 항목부터 최대 5개 표시합니다. -->
-            <tbody id="status-logs" class="muted">
-              <tr aria-hidden="true"><td>—</td><td>—</td><td>—</td></tr>
-              <tr aria-hidden="true"><td>—</td><td>—</td><td>—</td></tr>
-              <tr aria-hidden="true"><td>—</td><td>—</td><td>—</td></tr>
-              <tr aria-hidden="true"><td>—</td><td>—</td><td>—</td></tr>
-              <tr aria-hidden="true"><td>—</td><td>—</td><td>—</td></tr>
-            </tbody>
-          </table>
         </section>
       </div>
       <footer>
