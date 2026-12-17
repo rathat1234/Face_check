@@ -507,7 +507,7 @@
             카메라 B <span id="camB" class="muted">수신 대기</span>
           </div>
           <div class="device">
-            문자 알림 서비스 <span id="sms" class="muted">미연동</span>
+            문자 알림 서비스 <span id="sms" class="muted">연동</span>
           </div>
         </section>
         <section class="panel" aria-labelledby="status-logs-title">
@@ -795,15 +795,7 @@
           ["d3", "d3g"],
           ["cam", "camera"],
           ["sms", "sms"],
-        ])
-          text(
-            id,
-            demo
-              ? id === "sms"
-                ? "미연동"
-                : "가상"
-              : d.devices?.[key] || "미확인",
-          );
+        ]);
         const aigStates = [d.devices?.aig, b.devices?.aig];
         text("ai", demo ? "가상" : (aigStates.find((value) => value === "m30 NPU" || value === "오류") || "미확인"));
       }
