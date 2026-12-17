@@ -54,8 +54,6 @@ def parse_args():
     parser.add_argument("--team")
     parser.add_argument("--name", default="cam1")
     parser.add_argument("--camera", type=int, default=0)
-    parser.add_argument("--width", type=int, help="Camera capture width in pixels (use with --height)")
-    parser.add_argument("--height", type=int, help="Camera capture height in pixels (use with --width)")
     parser.add_argument("--lbf", default=str(MODULE_DIR.parent / "lbfmodel.yaml"))
     parser.add_argument("--interval", type=float, default=3.0)
     parser.add_argument("--stream-fps", type=float, default=10.0)
@@ -64,12 +62,6 @@ def parse_args():
     parser.add_argument("--suspect-threshold", type=float)
     parser.add_argument("--no-show", action="store_true", help="Hide local window, keep both MQTT streams")
     args = parser.parse_args()
-
-    if (args.width is None) != (args.height is None):
-        parser.error("Specify --width and --height together")
-    if args.width is not None and (args.width <= 0 or args.height <= 0):
-        parser.error("--width and --height must be positive")
-
 
     config = {}
     if args.config.is_file():
@@ -300,10 +292,6 @@ def main():
     try:
         if not cap.isOpened():
             raise RuntimeError(f"Camera {args.camera} not opened")
-        if args.width is not None:
-            cap.set(cv2.CAP_PROP_FRAME_WIDTH, args.width)
-            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, args.height)
-        first_frame = True
         while True:
             ok, bgr = cap.read()
             captured_at = time.time()
@@ -326,14 +314,6 @@ def main():
                         last_status = now
                 time.sleep(0.05)
                 continue
-            
-            if first_frame:
-                first_frame = False
-                height, width = bgr.shape[:2]
-                if args.width is not None and (width, height) != (args.width, args.height):
-                    print(f"[WARN] Camera requested {args.width}x{args.height}, got {width}x{height}", flush=True)
-                else:
-                    print(f"[INFO] Camera capture: {width}x{height}", flush=True)
 
             stream = pub.connected.is_set() and now - last_frame >= 1.0 / args.stream_fps
             if stream:
