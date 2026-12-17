@@ -130,7 +130,7 @@
         background: #e8f0f8;
         font-size: 12px;
       }
-      .tag.pending {
+      .tag.analysis-tag {
         padding: 8px 14px;
         font-size: 18px;
         font-weight: 700;
@@ -386,7 +386,7 @@
           </dl>
           <section class="camera-analysis" aria-labelledby="analysis-a-title">
             <h3 id="analysis-a-title">카메라 A 분석 상태</h3>
-            <span class="tag" id="stateTag">분석 대기</span>
+            <span class="tag analysis-tag" id="stateTag">분석 대기</span>
             <div class="status muted" id="state">데이터 수신 대기</div>
             <small>AI 모델 출력 점수 (임상 확률 아님)</small>
             <div class="value" id="score">—</div>
@@ -424,7 +424,7 @@
           </dl>
           <section class="camera-analysis" aria-labelledby="analysis-b-title">
             <h3 id="analysis-b-title">카메라 B 분석 상태</h3>
-            <span class="tag" id="stateTagB">분석 대기</span>
+            <span class="tag analysis-tag" id="stateTagB">분석 대기</span>
             <div class="status muted" id="stateB">데이터 수신 대기</div>
             <small>AI 모델 출력 점수 (임상 확률 아님)</small>
             <div class="value" id="scoreB">—</div>
@@ -658,7 +658,6 @@
           Object.hasOwn(pendingNames, d.candidate_level) &&
           Number.isInteger(d.consecutive_count) &&
           d.consecutive_count > 0 && d.consecutive_count < requiredCount;
-        $("stateTag" + suffix).classList.toggle("pending", pending);
         if (pending) {
           tag = `${pendingNames[d.candidate_level]} 전환 확인 중 (${d.consecutive_count}/${requiredCount})`;
         }
