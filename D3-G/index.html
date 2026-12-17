@@ -572,6 +572,9 @@
         check: "확인 권장",
         suspect: "마비 의심",
       };
+      const pendingNames = { normal: "정상", check: "재확인", suspect: "마비 의심" };
+      // 현재 상태 API에는 params_v6.json의 state_transition.required_count가 포함되지 않는다.
+      const requiredCount = 3;
       const analysisScore = (d) =>
         ["normal", "risk"].includes(d.state) &&
         d.score != null &&
@@ -634,14 +637,21 @@
         $("state" + suffix).className =
           "status " +
           (state === "normal" ? "green" : state === "risk" ? "red" : "amber");
-        text(
-          "stateTag" + suffix,
+        let tag =
           state === "risk"
             ? d.level === "check" ? "재확인 권장" : "확인 필요"
             : state === "normal"
               ? "관측 중"
-              : "분석 대기",
-        );
+              : "분석 대기";
+        if (
+          d.reason === "pending" &&
+          Object.hasOwn(pendingNames, d.candidate_level) &&
+          Number.isInteger(d.consecutive_count) &&
+          d.consecutive_count > 0 && d.consecutive_count < requiredCount
+        ) {
+          tag = `${pendingNames[d.candidate_level]} 전환 확인 중 (${d.consecutive_count}/${requiredCount})`;
+        }
+        text("stateTag" + suffix, tag);
         text("score" + suffix, score === null ? "—" : score.toFixed(0));
         $("bar" + suffix).style.width = `${score ?? 0}%`;
         const modelDetails = score === null ? [] : [
@@ -654,10 +664,14 @@
           "latency" + suffix,
           d.latency_sec == null ? "—" : Number(d.latency_sec).toFixed(1) + " s",
         );
-        text(
-          "stateDesc" + suffix,
-          d.message || "AI 출력은 의료 진단을 대체하지 않습니다.",
-        );
+        let description = d.message || "AI 출력은 의료 진단을 대체하지 않습니다.";
+        if (
+          state === "risk" && d.reason === "hold" &&
+          Object.hasOwn(levelNames, d.raw_level) && d.raw_level !== d.level
+        ) {
+          description += " 점수가 해제 기준 아래로 내려가지 않아 현재 판정을 유지합니다.";
+        }
+        text("stateDesc" + suffix, description);
         text("alert" + suffix, demo ? "시연 전용 · 미발송" : d.alert_status || "미확인");
         const photo = demo || !["normal", "risk"].includes(state) ? "" : imagePath(d.image_url);
         const analysisPhoto = $("analysisPhoto" + suffix);
