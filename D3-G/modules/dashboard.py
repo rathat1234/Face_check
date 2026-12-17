@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from urllib.parse import parse_qs, urlsplit
 
 from . import ROOT
 
@@ -146,6 +147,10 @@ class Handler(FileHandler):
         pass
 
     def send_camera_stream(self, pi_name):
+        kind = parse_qs(urlsplit(self.path).query).get("view", ["frame"])[0]
+        if kind not in ("frame", "frame_landmarks"):
+            self.send_error(400, "Unknown camera view")
+            return
         self.close_connection = True
         self.connection.settimeout(self.server.state.timeout)
         previous_frame = None
@@ -160,7 +165,7 @@ class Handler(FileHandler):
             self.end_headers()
 
             while True:
-                previous_frame = self.server.state.wait_frame(pi_name, previous_frame)
+                previous_frame = self.server.state.wait_frame(pi_name, previous_frame, kind)
                 if previous_frame is None:
                     return
                 _, jpeg = previous_frame
