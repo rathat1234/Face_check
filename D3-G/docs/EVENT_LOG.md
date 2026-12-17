@@ -15,7 +15,7 @@
 | `score` | 대시보드용 0~100 반올림 점수 |
 | `raw_level`, `prev_level`, `level` | 이번 단일 판정, 직전 확정 등급, 현재 확정 등급 |
 | `prev_state`, `new_state` | 분석 대기 `active`, 정상 `normal`, 확인 권장 `warning`, 마비 의심 `risk` |
-| `reason` | 즉시 전환 `immediate`, 3회 연속 전환 `three_consecutive`, 누적 중 `pending`, 유지 `hold` |
+| `reason` | 즉시 전환 `immediate`, 3회 연속 전환 `three_consecutive`, 다른 횟수의 연속 전환 `consecutive`, 누적 중 `pending`, 유지 `hold` |
 | `candidate_level`, `consecutive_count` | 대기 중인 후보 등급과 해당 판정에서 집계한 횟수 |
 
 화면 호환용 `state`는 확인 권장과 마비 의심을 모두 `risk`로 표시한다. 분석할 때는 `new_state` 또는 `level`을 사용한다. 재시작할 때 저장된 전체 UUID를 메모리에 복원하므로 이력 크기에 따라 초기화 시간과 메모리 사용량이 늘어난다. 장치명이 없는 과거 기록은 A/B 라벨을 사용한다.
@@ -30,6 +30,7 @@
 - `fcm_eligible`은 전환 시점의 발송 대상 여부다. 최종 결과는 `device_id`와 `event_id`로 `notifications.jsonl`에서 찾는다.
 
 새로 수신한 판정부터 기록하며 과거 로그는 소급 변환하지 않는다. 별도 파일에 쓰지 못한 전환도 원본 `events.jsonl`에서 위 조건으로 조회할 수 있다.
+`params_v6.json`의 `state_transition`에서 확인 권장 해제 기준(`check_exit`), 마비 의심 해제 기준(`suspect_exit`), 전환에 필요한 연속 판정 횟수(`required_count`)를 설정한다. 해제 기준은 반올림 전 0~1 점수 단위이며, 진입 기준은 기존 `two_level`을 사용한다. 설정은 프로그램을 다시 시작할 때 적용된다.
 
 ## FCM 결과
 
