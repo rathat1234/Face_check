@@ -58,6 +58,11 @@
  "threshold": 0.5044329607540534,
  "threshold_rule": "val photos: recall == specificity",
  "note": "CNN score = stroke/(stroke+no_stroke) at best anchor of output0 (1x6x8400), 0 if best conf < 0.25",
+ "state_transition": {
+  "check_exit": 0.43,
+  "suspect_exit": 0.68,
+  "required_count": 3
+ },
  "two_level": {
   "low": 0.4798429718987614,
   "high": 0.7266012020209207,

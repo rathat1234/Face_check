@@ -1,3 +1,9 @@
 /status.json
+/data/notifications.jsonl
+/data/state_log.jsonl
+/data/status_changes/*.json
 *.png
 *.jpg
+
+/data/status.json
+/data/status_b.json

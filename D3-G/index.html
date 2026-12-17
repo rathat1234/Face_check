@@ -322,8 +322,7 @@
             <span class="tag" id="cameraState">수신 대기</span>
           </div>
           <div class="screen">
-            <span class="screenlabel" id="frameLabel">LIVE DATA</span
-            ><svg id="face" viewBox="0 0 240 220" aria-label="가상 얼굴 도식" style="display: none">
+            <svg id="face" viewBox="0 0 240 220" aria-label="가상 얼굴 도식" style="display: none">
               <rect
                 x="42"
                 y="10"
@@ -369,8 +368,7 @@
             >
           </div>
           <div class="head camera-meta">
-            <small>입력 목표 1280 × 720 · 모델 입력 640 × 640</small
-            ><small id="updated">갱신 대기</small>
+            <small id="updated">갱신 대기</small>
           </div>
           <dl class="camera-metrics" aria-label="카메라 A 관측 지표">
             <div><dt>얼굴 탐지</dt><dd id="a-detected">—</dd></div>
@@ -465,13 +463,23 @@
         </section>
         <section class="panel">
           <h2>카메라 A 분석 추이</h2>
-          <small>최근 10개 모델 출력 점수 · 0~100%</small
+          <small>최근 10개 모델 출력 점수 · 0~100</small
           ><svg class="chart" viewBox="0 0 300 100" preserveAspectRatio="none">
             <line x1="0" y1="1" x2="300" y2="1" />
             <line x1="0" y1="50" x2="300" y2="50" />
             <line x1="0" y1="99" x2="300" y2="99" />
             <polyline id="trend" points="" /></svg
           ><small id="summary">관측 요약 대기</small>
+          <div class="camera-analysis" aria-labelledby="trend-b-title">
+            <h2 id="trend-b-title">카메라 B 분석 추이</h2>
+            <small>최근 10개 모델 출력 점수 · 0~100</small
+            ><svg class="chart" viewBox="0 0 300 100" preserveAspectRatio="none">
+              <line x1="0" y1="1" x2="300" y2="1" />
+              <line x1="0" y1="50" x2="300" y2="50" />
+              <line x1="0" y1="99" x2="300" y2="99" />
+              <polyline id="trendB" points="" /></svg
+            ><small id="summaryB">관측 요약 대기</small>
+          </div>
         </section>
         <section class="panel">
           <h2>시스템 연결 상태</h2>
@@ -493,7 +501,7 @@
         </section>
         <section class="panel" aria-labelledby="status-logs-title">
           <h2 id="status-logs-title">최근 상태 변경 로그</h2>
-          <small>표시할 로그 파일이 없습니다.</small>
+          <small>최근 5개 상태 변경 · 로그 수신 대기 중</small>
           <table>
             <thead>
               <tr>
@@ -502,6 +510,7 @@
                 <th scope="col">로그 파일</th>
               </tr>
             </thead>
+            <!-- 추후 status_log.jsonl을 읽어 최신 항목부터 최대 5개 표시합니다. -->
             <tbody id="status-logs" class="muted">
               <tr aria-hidden="true"><td>—</td><td>—</td><td>—</td></tr>
               <tr aria-hidden="true"><td>—</td><td>—</td><td>—</td></tr>
@@ -525,6 +534,7 @@
         blink = 0,
         last = "",
         history = [],
+        historyB = [],
         events = [],
         recordedEvents = null,
         samples = 0,
@@ -656,7 +666,7 @@
       function render(d) {
         const { state, score, stateLabel, photo } = renderAnalysis(d);
         const b = d.camera_b_analysis ?? { state: "offline" };
-        renderAnalysis(b, "B");
+        const { score: scoreB } = renderAnalysis(b, "B");
         const eventKey = `${state}:${d.level || ""}`;
         renderCameraMetrics("a", d.camera_metrics?.a ?? (state === "offline" ? {} : d));
         renderCameraMetrics("b", d.camera_metrics?.b);
@@ -697,7 +707,6 @@
           img.onerror = null;
           img.removeAttribute("src");
         }
-        text("frameLabel", demo ? "DEMO" : "LIVE DATA");
         text(
           "frameNote",
           demo
@@ -713,6 +722,14 @@
         $("trend").setAttribute(
           "points",
           history.map((v, i) => `${(i * 300) / 9},${100 - v}`).join(" "),
+        );
+        if (scoreB !== null) {
+          historyB.push(scoreB);
+          historyB = historyB.slice(-10);
+        }
+        $("trendB").setAttribute(
+          "points",
+          historyB.map((v, i) => `${(i * 300) / 9},${100 - v}`).join(" "),
         );
         if (eventKey !== last) {
           events.unshift({
@@ -733,6 +750,13 @@
             samples +
             "회 · 최근 점수 " +
             (score === null ? "없음" : score.toFixed(0)),
+        );
+        text(
+          "summaryB",
+          "수신 " +
+            samples +
+            "회 · 최근 점수 " +
+            (scoreB === null ? "없음" : scoreB.toFixed(0)),
         );
         for (const [id, key] of [
           ["d3", "d3g"],
@@ -838,6 +862,7 @@
         demo = !demo;
         epoch++;
         history = [];
+        historyB = [];
         events = [];
         recordedEvents = null;
         last = "";
@@ -868,7 +893,7 @@
         setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       };
       tick();
-      setInterval(tick, 2000);
+      setInterval(tick, 500);
     </script>
   </body>
 </html>
