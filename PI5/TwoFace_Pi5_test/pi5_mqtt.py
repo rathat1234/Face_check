@@ -5,8 +5,9 @@ Run from the project root; existing modules and models stay in twoface/final_v6.
 No direct SSH/SCP,
 CNN or final risk decision on the Pi. No face images are saved locally.
 
-Topics: {team}/{name}/{frame,status,event,result,diagram} (default team: two_face)
-frame: JPEG bytes; result/status/event: UTF-8 JSON.
+Topics: {team}/{name}/{frame,frame_landmarks,status,event,result,diagram} (default team: two_face)
+frame: raw camera JPEG. frame_landmarks: Pi preview JPEG, also sent with --no-show.
+result/status/event: UTF-8 JSON.
 diagram: 16 raw UUID bytes + 640x640 PNG bytes (result.id = UUID hex).
 This is a proposed protocol for result/diagram; the hub must implement it.
 """
@@ -59,7 +60,7 @@ def parse_args():
     parser.add_argument("--heartbeat", type=float, default=5.0)
     parser.add_argument("--check-threshold", type=float)
     parser.add_argument("--suspect-threshold", type=float)
-    parser.add_argument("--no-show", action="store_true")
+    parser.add_argument("--no-show", action="store_true", help="Hide local window, keep both MQTT streams")
     args = parser.parse_args()
 
     config = {}
@@ -220,12 +221,12 @@ def make_sample(pts, args, presence_id, captured_at, detection_ms, seq):
     return result, sample_id.bytes + png.tobytes()
 
 
-def publish_frame(pub, bgr):
+def publish_frame(pub, bgr, kind="frame"):
     ok, jpeg = cv2.imencode(
         ".jpg", cv2.resize(bgr, (480, 360)), [cv2.IMWRITE_JPEG_QUALITY, 60]
     )
     if ok:
-        pub.publish("frame", jpeg.tobytes(), qos=0)
+        pub.publish(kind, jpeg.tobytes(), qos=0)
 
 
 def publish_status(pub, args, camera_ok, face, presence_id, error=None):
@@ -252,7 +253,9 @@ def publish_event(pub, args, kind, presence_id, captured_at):
     })
 
 
-def show_frame(bgr, pts, box, text, level):
+def output_preview(pub, bgr, pts, box, text, level, *, stream, show):
+    if not stream and not show:
+        return False
     view = bgr.copy()
     color = COLORS[level]
     if box is not None:
@@ -260,8 +263,12 @@ def show_frame(bgr, pts, box, text, level):
         cv2.rectangle(view, (x, y), (x + w, y + h), color, 2)
     if pts is not None:
         for point in pts.astype(int):
-            cv2.circle(view, tuple(point), 1, (255, 255, 0), -1)
+            cv2.circle(view, tuple(point), 5, (255, 255, 0), -1)
     cv2.putText(view, text, (10, 30), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
+    if stream:
+        publish_frame(pub, view, "frame_landmarks")
+    if not show:
+        return False
     cv2.imshow("two_face Pi5 (not saved)", view)
     return cv2.waitKey(1) & 0xFF == ord("q")
 
@@ -308,7 +315,8 @@ def main():
                 time.sleep(0.05)
                 continue
 
-            if pub.connected.is_set() and now - last_frame >= 1.0 / args.stream_fps:
+            stream = pub.connected.is_set() and now - last_frame >= 1.0 / args.stream_fps
+            if stream:
                 publish_frame(pub, bgr)
                 last_frame = now
 
@@ -328,7 +336,7 @@ def main():
                 if now - last_status >= args.heartbeat:
                     if publish_status(pub, args, True, None, None, previous_error):
                         last_status = now
-                if not args.no_show and show_frame(bgr, None, None, text, level):
+                if output_preview(pub, bgr, None, None, text, level, stream=stream, show=not args.no_show):
                     break
                 continue
             detection_ms = (time.perf_counter() - started) * 1000
@@ -376,7 +384,7 @@ def main():
                 if publish_status(pub, args, True, bool(presence.inside), presence_id, previous_error):
                     last_status = now
 
-            if not args.no_show and show_frame(bgr, pts, box, text, level):
+            if output_preview(pub, bgr, pts, box, text, level, stream=stream, show=not args.no_show):
                 break
     except KeyboardInterrupt:
         print("\n[INFO] stopping", flush=True)
