@@ -80,6 +80,61 @@ class EventLogTests(unittest.TestCase):
         self.assertEqual(rows[5]["fcm_status"], "not_required")
         self.assertFalse(self.log.notifications.exists())
 
+    def test_state_log_only_confirmed_changes(self):
+        self.state.receive(
+            "cam1", "event", dict(kind="enter", id="in", presence_id="p")
+        )
+        self.assertFalse(self.log.state_log.exists())
+        for seq, score in enumerate(
+            (0.01, 0.25, 0.25, 0.25, 0.9, 0.9, 0.01, 0.01, 0.01), 1
+        ):
+            self.analyze(seq, score)
+        self.log.record("cam1", "A", dict(event_id="err", event_type="inference_error"))
+        self.state.receive(
+            "cam1", "event", dict(kind="leave", id="out", presence_id="p")
+        )
+        rows = [
+            json.loads(line)
+            for line in (self.root / "state_log.jsonl").read_bytes().splitlines()
+        ]
+        self.assertEqual(
+            [(r["seq"], r["prev_state"], r["new_state"]) for r in rows],
+            [
+                (1, "active", "normal"),
+                (4, "normal", "warning"),
+                (5, "warning", "risk"),
+                (9, "risk", "normal"),
+            ],
+        )
+        self.assertEqual([r["seq"] for r in rows if r["fcm_eligible"]], [5])
+        self.assertEqual(len(self.log.recent_events()), 12)
+        for row in rows:
+            self.assertTrue(row["state_changed"])
+            self.assertEqual((row["device_id"], row["presence_id"]), ("cam1", "p"))
+            self.assertEqual(row["event_id"], UUID(int=row["seq"]).hex)
+            self.assertIn(row["reason"], ("immediate", "three_consecutive"))
+            self.assertIsNotNone(row["fused_score"])
+
+    def test_state_log_duplicate_and_device_isolation_after_restart(self):
+        self.analyze(1, 0.9)
+        self.analyze(1, 0.9, "cam2")
+        restored = EventLogger(self.root)
+        row = restored.recent_events()[0]
+        self.assertFalse(restored.record("cam1", "A", row))
+        rows = [
+            json.loads(line) for line in restored.state_log.read_bytes().splitlines()
+        ]
+        self.assertEqual([r["device_id"] for r in rows], ["cam1", "cam2"])
+
+    def test_state_log_failure_preserves_fcm_and_original_event(self):
+        self.log.state_log.mkdir()  # 같은 이름의 디렉터리로 쓰기 실패 유도
+        self.worker.sender = Mock()
+        with self.assertLogs(level="ERROR"):
+            self.analyze(1, 0.9)
+        self.worker.sender.submit.assert_called_once_with("cam1", UUID(int=1).hex)
+        self.assertEqual(self.store.read("cam1")["level"], "suspect")
+        self.assertEqual(self.log.recent_events()[0]["new_state"], "risk")
+
     def test_concurrent_duplicate_and_device_isolation(self):
         def write(device):
             return self.log.record(

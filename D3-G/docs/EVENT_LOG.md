@@ -20,6 +20,17 @@
 
 화면 호환용 `state`는 확인 권장과 마비 의심을 모두 `risk`로 표시한다. 분석할 때는 `new_state` 또는 `level`을 사용한다. 재시작할 때 저장된 전체 UUID를 메모리에 복원하므로 이력 크기에 따라 초기화 시간과 메모리 사용량이 늘어난다. 장치명이 없는 과거 기록은 A/B 라벨을 사용한다.
 
+## 상태 전환 이력
+
+`state_log.jsonl`은 첫 확정 판정이 발생할 때 생성된다. 전체 이력은 `events.jsonl`에 유지하며, 이 중 `event_type == "judgment"`이고 `state_changed == true`인 판정만 별도 파일에 한 줄씩 추가한다.
+
+- 분석 대기에서 첫 등급이 확정되는 경우와 정상, 확인 권장, 마비 의심 사이의 전환을 기록한다.
+- 연속 판정 누적 중인 `pending`, 등급 유지 `hold`, 입퇴장, 추론 오류는 제외한다.
+- 전환 전후 상태는 `prev_state`와 `new_state`로 확인한다. 점수, 전환 사유, 연속 횟수, 장치와 재실 식별자도 함께 기록한다.
+- `fcm_eligible`은 전환 시점의 발송 대상 여부다. 최종 결과는 `device_id`와 `event_id`로 `notifications.jsonl`에서 찾는다.
+
+새로 수신한 판정부터 기록하며 과거 로그는 소급 변환하지 않는다. 별도 파일에 쓰지 못한 전환도 원본 `events.jsonl`에서 위 조건으로 조회할 수 있다.
+
 ## FCM 결과
 
 마비 의심으로 진입한 판정만 `fcm_eligible=true`다. [FCM 설정](FCM.md)을 적용하면 발송 대상의 최초 상태는 `pending`이다. 수신 FID가 없으면 `not_configured`, 발송 대상이 아니면 `not_required`로 기록한다.
