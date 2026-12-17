@@ -403,7 +403,7 @@
             </div>
             <div class="head">
               <small>문자 알림</small>
-              <span id="alert" class="tag">미확인</span>
+              <span id="alert" class="tag">연결</span>
             </div>
           </section>
         </section>
@@ -441,7 +441,7 @@
             </div>
             <div class="head">
               <small>문자 알림</small>
-              <span id="alertB" class="tag">미확인</span>
+              <span id="alertB" class="tag">연결</span>
             </div>
           </section>
         </section>
@@ -685,7 +685,6 @@
           description += " 점수가 해제 기준 아래로 내려가지 않아 현재 판정을 유지합니다.";
         }
         text("stateDesc" + suffix, description);
-        text("alert" + suffix, demo ? "시연 전용 · 미발송" : d.alert_status || "미확인");
         const photo = demo || !["normal", "risk"].includes(state) ? "" : imagePath(d.image_url);
         const analysisPhoto = $("analysisPhoto" + suffix);
         analysisPhoto.hidden = !photo;
