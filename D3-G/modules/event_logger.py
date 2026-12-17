@@ -15,6 +15,27 @@ STATE_CODES = {
     "check": "warning",
     "suspect": "risk",
 }
+TRANSITION_FIELDS = (
+    "timestamp",
+    "device_id",
+    "camera",
+    "event_id",
+    "seq",
+    "presence_id",
+    "prev_state",
+    "new_state",
+    "prev_level",
+    "level",
+    "raw_level",
+    "state_changed",
+    "reason",
+    "consecutive_count",
+    "landmark_score",
+    "cnn_score",
+    "fused_score",
+    "score",
+    "fcm_eligible",
+)
 FCM_ERRORS = {
     "send_failed",
     "sdk_unavailable",
@@ -91,6 +112,7 @@ class EventLogger:
     def __init__(self, data_dir: Path):
         data_dir.mkdir(parents=True, exist_ok=True)
         self.events = data_dir / "events.jsonl"
+        self.state_log = data_dir / "state_log.jsonl"
         self.notifications = data_dir / "notifications.jsonl"
         self._lock = threading.Lock()
         self._seen = set()
@@ -168,6 +190,13 @@ class EventLogger:
             self._remember(row)
             if pending:
                 self._unclaimed.add((device, uid))
+            if row.get("event_type") == "judgment" and row.get("state_changed") is True:
+                transition = {field: row.get(field) for field in TRANSITION_FIELDS}
+                try:
+                    _append(self.state_log, transition)
+                except OSError:
+                    # 전환 로그 저장이 실패해도 원본 판정과 FCM 발송은 유지한다.
+                    logging.exception("상태 전환 로그 기록 실패: %s %s", device, uid)
             return True
 
     def claim_fcm(self, device_id, event_id):
