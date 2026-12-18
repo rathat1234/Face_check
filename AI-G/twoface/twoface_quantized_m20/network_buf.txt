@@ -1,0 +1,5 @@
+CODE      13000
+WGHT     618c40
+WORK     708000
+IACT     12c000
+OACT      c4e00
