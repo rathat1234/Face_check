@@ -1,0 +1,81 @@
+{
+ "version": "v6_lmjit",
+ "cnn_min_conf": 0.25,
+ "landmark": {
+  "mean": [
+   0.024664573020131177,
+   0.016663982534084264,
+   0.01900752460773354,
+   0.02088174398239638,
+   0.036009349112382766,
+   0.035775601107479314,
+   0.026326045369008212,
+   0.03890155678465781,
+   0.06042874019496143,
+   0.08293969233518418,
+   0.024097841886780717,
+   0.02712583371760648,
+   0.017446010727903603
+  ],
+  "scale": [
+   0.010465767485652871,
+   0.006584223381047115,
+   0.010858387238501294,
+   0.007423303766172496,
+   0.01741674545150334,
+   0.022467376832875755,
+   0.016867013403190228,
+   0.025060327275059746,
+   0.041703267962667226,
+   0.07167498993842816,
+   0.01905184065705989,
+   0.02159327931667996,
+   0.013926010964556049
+  ],
+  "coef": [
+   0.37142516975549367,
+   0.006706945408788075,
+   0.005654322833578668,
+   0.5257167737020482,
+   -0.24993737116078737,
+   0.1216554260607601,
+   0.21615768069403557,
+   0.12619350516323408,
+   -0.34017741167404436,
+   -0.005240927459818727,
+   1.320978954299004,
+   -1.2082734927719874,
+   0.16649464046220305
+  ],
+  "intercept": -0.32524394671980716
+ },
+ "fusion": {
+  "w_cnn": 0.23654252575260895,
+  "w_lm": 1.125570345060076,
+  "bias": 2.476227234210111,
+  "logit_clip": 0.0001
+ },
+ "threshold": 0.4638674588530372,
+ "threshold_rule": "val photos: recall == specificity",
+ "note": "CNN score = stroke/(stroke+no_stroke) at best anchor of output0 (1x6x8400), 0 if best conf < 0.25; fusion fit with PC INT8 CNN scores on clean val (same as params_v6)",
+ "two_level": {
+  "low": 0.36798749487196836,
+  "high": 0.738768912438465,
+  "low_rule": "val photos: highest threshold with recall >= 90%",
+  "high_rule": "val photos: lowest threshold with specificity >= 90%",
+  "levels": {
+   "normal": "score < low",
+   "check": "low <= score < high (확인 권장, 화면만)",
+   "suspect": "score >= high (마비 의심, 문자)"
+  },
+  "note": "refit on clean val photos after landmark jitter training; confirm with board-camera faces"
+ },
+ "landmark_training": {
+  "data": "train 510 photos + 20 jittered copies each",
+  "jitter": "Gaussian per point, sigma = 0.75 % of face width |p0-p16|",
+  "model": "StandardScaler + LogisticRegression(C=0.5, class_weight=balanced)",
+  "k_selected": 0.0075,
+  "selection": "val only: val landmark-only balanced accuracy, mean of (clean photos, 0.5 % jitter x20 draws), line = clean-val point where recall == specificity (same rule as params_v6 threshold)",
+  "seed": 0
+ }
+}

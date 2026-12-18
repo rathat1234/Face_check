@@ -1,0 +1,7 @@
+/status.json
+/data/notifications.jsonl
+*.png
+*.jpg
+
+/data/status.json
+/data/status_b.json

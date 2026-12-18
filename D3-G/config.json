@@ -1,0 +1,16 @@
+{
+  "team": "two_face",
+  "broker": "127.0.0.1",
+  "mqtt_port": 1883,
+  "pi_name": "cam1",
+  "pi_b_name": "cam2",
+  "host": "0.0.0.0",
+  "http_port": 8080,
+  "heartbeat_timeout_sec": 9,
+  "data_dir": "data",
+  "aig": "root@10.10.16.88",
+  "aig_model": "/home/root/twoface/twoface_quantized_m30/",
+  "aig_timeout_sec": 35,
+  "min_cnn_conf": 0.25,
+  "max_image_bytes": 8000000
+}
