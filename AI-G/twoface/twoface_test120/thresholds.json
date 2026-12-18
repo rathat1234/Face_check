@@ -1,0 +1,5 @@
+{
+ "cnn_threshold": 0.009642577287980361,
+ "fused_threshold": 0.5044329607540534,
+ "note": "thresholds fixed on val (recall=spec); test rows only"
+}
