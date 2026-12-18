@@ -35,7 +35,7 @@ htmlcov/
 *.keystore
 
 # Log files
-*.log
+#*.log
 
 # Temporary files
 *.tmp
