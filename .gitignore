@@ -36,6 +36,7 @@ htmlcov/
 
 # Log files
 *.log
+!/two_face/**/*.log
 
 # Temporary files
 *.tmp
